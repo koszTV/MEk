@@ -76,8 +76,12 @@ class PhoneTest {
 
     /** Układ w prawdziwej aplikacji i WebView, na udawanej stronie rozmów. */
     @Test fun layoutOnThePhone() {
-        cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
         open()
+        // Najpierw niech prawdziwa strona skończy: ona sama kasuje udawane zalogowanie.
+        until(60, "prawdziwa strona") { js("document.readyState === 'complete' && location.pathname.startsWith('/login')") == "true" }
+        show("czat.html", "https://www.facebook.com/pusta")
+        SystemClock.sleep(3000L)
+        cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
         show("lista.html", "https://www.facebook.com/messages/")
         until(20, "układ listy") { js("window.__mekLayout?.status().said") == "\"ready\"" && barState() == View.GONE }
         SystemClock.sleep(800L); picture("lista")

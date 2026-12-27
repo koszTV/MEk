@@ -1,0 +1,66 @@
+package com.mek.app
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SiteTest {
+    @Test fun onlyFacebookOpensInside() {
+        for (host in listOf("facebook.com", "www.facebook.com", "l.facebook.com", "www.messenger.com", "WWW.Facebook.com"))
+            assertTrue(host, Site.isOwn("https", host))
+        for (host in listOf("facebook.com.evil.pl", "evilfacebook.com", "example.com", "", null))
+            assertFalse("$host", Site.isOwn("https", host))
+        assertFalse(Site.isOwn("http", "www.facebook.com"))
+        assertFalse(Site.isOwn("intent", "www.facebook.com"))
+        assertFalse(Site.isOwn(null, null))
+    }
+
+    @Test fun onlyTheMessagesSiteMayRecord() {
+        assertTrue(Site.mayRecord("https", "www.facebook.com", -1))
+        assertTrue(Site.mayRecord("https", "www.facebook.com", 443))
+        assertFalse(Site.mayRecord("https", "www.facebook.com", 8443))
+        assertFalse(Site.mayRecord("https", "apps.facebook.com", -1))
+        assertFalse(Site.mayRecord("http", "www.facebook.com", -1))
+        assertFalse(Site.mayRecord("https", null, -1))
+    }
+
+    @Test fun kindsOfPages() {
+        val www = "www.facebook.com"
+        assertEquals("logowanie", Site.kind(www, "/login/"))
+        assertEquals("logowanie", Site.kind(www, "/login.php"))
+        assertEquals("weryfikacja Facebooka", Site.kind(www, "/checkpoint/123"))
+        assertEquals("weryfikacja Facebooka", Site.kind(www, "/two_step_verification/authentication/"))
+        assertEquals("lista rozmów", Site.kind(www, "/messages"))
+        assertEquals("lista rozmów", Site.kind(www, "/messages/"))
+        assertEquals("czat", Site.kind(www, "/messages/t/123/"))
+        assertEquals("czat szyfrowany", Site.kind(www, "/messages/e2ee/t/123/"))
+        assertEquals("inna strona Facebooka", Site.kind(www, "/loginhelp"))
+        assertEquals("inna strona Facebooka", Site.kind(www, null))
+        assertEquals("obca strona", Site.kind("example.com", "/messages"))
+        assertEquals("pusta strona", Site.kind(null, null))
+    }
+
+    @Test fun unreadCounter() {
+        assertEquals(2, Site.unread("(2) Messenger | Facebook"))
+        assertEquals(20, Site.unread("(20+) Facebook"))
+        assertEquals(0, Site.unread("Messenger (2)"))
+        assertEquals(0, Site.unread(null))
+    }
+
+    @Test fun desktopAgentKeepsTheRealVersion() {
+        val agent = Site.desktopAgent("Mozilla/5.0 (Linux; Android 14; SM-S918B; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0.7499.34 Mobile Safari/537.36")
+        assertTrue(agent.contains("Chrome/143.0.0.0"))
+        assertFalse(agent.contains("Mobile"))
+    }
+
+    @Test fun journalNeverRepeatsTheTitle() {
+        val watch = TitleWatch(1000L)
+        assertEquals("tytuł zmienił się (bez licznika)", watch.changed("Messenger", 0L))
+        assertNull(watch.changed("Messenger", 1L))
+        assertEquals("tytuł: nieprzeczytane 1", watch.changed("(1) Messenger", 2L))
+        assertNull(watch.changed("(1) Anna Kowalska pisze", 3L))
+        val later = watch.changed("(1) Messenger", 5000L)
+        assertEquals("tytuł zmienił się (bez licznika)", later)
+        assertEquals("tytuł: nieprzeczytane 2", watch.changed("(2) Anna Kowalska", 5001L))
+        assertEquals("tytuł: brak nieprzeczytanych", watch.changed("Messenger", 5002L))
+    }
+}

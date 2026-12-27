@@ -1,0 +1,12 @@
+# Klucze i pliki budowania nigdy nie trafiają do repo
+*.jks
+*.keystore
+*.p12
+*.pass
+**/bundle.json
+/mek-signing/
+/dist/
+/.gradle/
+/build/
+/app/build/
+/local.properties

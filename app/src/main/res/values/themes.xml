@@ -1,0 +1,10 @@
+<resources>
+    <color name="mek_bg">#14171F</color>
+    <color name="mek_accent">#FFB454</color>
+    <style name="Theme.MEK" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/mek_bg</item>
+        <item name="android:navigationBarColor">@color/mek_bg</item>
+        <item name="android:windowBackground">@color/mek_bg</item>
+        <item name="android:colorAccent">@color/mek_accent</item>
+    </style>
+</resources>

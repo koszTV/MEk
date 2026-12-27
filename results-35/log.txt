@@ -1,0 +1,16 @@
+--------- beginning of main
+12-27 17:25:08.263 I/MekTest ( 4098): komputer: "{\"host\":\"www.facebook.com\",\"path\":\"/login.php\",\"tytul\":\"Log into Facebook\",\"szerokosc\":481,\"tresc\":481,\"login\":true,\"haslo\":true,\"agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\",\"tekst\":\"Log into Facebook\\nEmail or mobile number\\nPassword\\nLog in\\nForgot password?\\nCreate new account\\nEnglish (US)\\nEspañol\\nFrançais (France)\\n中文(简体)\\nالعربية\\nPortuguês (Brasil)\\nItaliano\\nMore languages…\\nSign Up\\nLog In\\nMessenger\\nFacebook Lite\\nVideo\\nMeta Pay\\nMeta Store\\nMeta Quest\\nRay-Ban Meta\\nMeta AI\\nMuse\\nInstagr\"}"
+12-27 17:25:19.107 I/MekTest ( 4098): komputer-cala-strona: "{\"host\":\"www.facebook.com\",\"path\":\"/login.php\",\"tytul\":\"Log into Facebook\",\"szerokosc\":980,\"tresc\":980,\"login\":true,\"haslo\":true,\"agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36\",\"tekst\":\"Log into Facebook\\nEmail or mobile number\\nPassword\\nLog in\\nForgot password?\\nCreate new account\\nEnglish (US)\\nEspañol\\nFrançais (France)\\n中文(简体)\\nالعربية\\nPortuguês (Brasil)\\nItaliano\\nMore languages…\\nSign Up\\nLog In\\nMessenger\\nFacebook Lite\\nVideo\\nMeta Pay\\nMeta Store\\nMeta Quest\\nRay-Ban Meta\\nMeta AI\\nMuse\\nInstagr\"}"
+12-27 17:25:30.447 I/MekTest ( 4098): telefon: "{\"host\":\"m.facebook.com\",\"path\":\"/\",\"tytul\":\"Facebook - log in or sign up\",\"szerokosc\":412,\"tresc\":412,\"login\":true,\"haslo\":true,\"agent\":\"Mozilla/5.0 (Linux; Android 15; sdk_gphone64_x86_64 Build/AE3A.240806.043; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/124.0.6367.219 Mobile Safari/537.36\",\"tekst\":\"Facebook\\nGet Facebook for Android and browse faster.\\nEnglish (US)\\nMobile number or email\\nPassword\\nLog in\\nForgot password?\\nCreate new account\"}"
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:24:50  start MEK-a, Android 15, WebView 124.0.6367.219, zalogowanie z poprzedniego razu: brak
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:24:52  logowanie (zalogowanie: brak)
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:24:52  tytuł zmienił się (bez licznika)
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:25:10  start MEK-a, Android 15, WebView 124.0.6367.219, zalogowanie z poprzedniego razu: brak
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:25:11  logowanie (zalogowanie: brak)
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:25:11  tytuł zmienił się (bez licznika)
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:25:20  start MEK-a, Android 15, WebView 124.0.6367.219, zalogowanie z poprzedniego razu: brak
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:25:22  inna strona Facebooka (zalogowanie: brak)
+12-27 17:25:32.364 I/MekTest ( 4098): dziennik: 27.12 17:25:22  tytuł zmienił się (bez licznika)
+12-27 17:25:58.183 I/MekTest ( 4547): mikrofon i kamera: "ok audio,video"
+12-27 17:26:12.824 I/MekTest ( 4928): zdjęcie: "200000 250 203"
+12-27 17:26:20.300 I/MekTest ( 5037): klawiatura: wysokość 798 -> 486

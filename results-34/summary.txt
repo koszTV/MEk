@@ -1,0 +1,9 @@
+PASS realSite
+PASS titleInBackgroundIsNoted
+PASS pageGetsMicrophoneAndCamera
+PASS pageHasNoBridgeAndAsksForAFile
+PASS pickedPhotoReachesThePage
+PASS keyboardDoesNotCoverTheField
+PASS menuAndJournal
+PASS loginSurvives1
+PASS loginSurvives2

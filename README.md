@@ -1,0 +1,1 @@
+Wyniki automatu dla zmiany 376d1d0f67b5ec0b9067ed9cbf79d19467b4466b.

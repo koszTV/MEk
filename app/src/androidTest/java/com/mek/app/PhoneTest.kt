@@ -96,7 +96,7 @@ class PhoneTest {
 
         show("czat.html", "https://www.facebook.com/messages/e2ee/t/100000/")
         until(20, "układ czatu") { js("window.__mekLayout?.status().state") == "\"chat\"" && barState() == View.GONE }
-        tapPage(0.97f)
+        tapPage(0.95f)
         until(30, "klawiatura w czacie") { js("innerHeight")!!.toInt() < 600 }
         shell("input text proba")
         until(20, "tekst w czacie") { js("document.querySelector('[role=textbox]').innerText.trim()") == "\"proba\"" }

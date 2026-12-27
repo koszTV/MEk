@@ -47,7 +47,7 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var store: PackStore
     private lateinit var pack: Pack
-    private var token = "" // inny dla każdego wczytania strony
+    private val token = UUID.randomUUID().toString() // inny przy każdym uruchomieniu
     private val prefs by lazy { getSharedPreferences("mek", MODE_PRIVATE) }
     private val titles = TitleWatch()
     private var inBackground = false
@@ -128,13 +128,16 @@ class MainActivity : Activity() {
         }
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            token = UUID.randomUUID().toString()
             bar.visibility = View.VISIBLE
             moved(url)
+            syncBar()
         }
 
         override fun onPageCommitVisible(view: WebView, url: String?) = addOns()
-        override fun onPageFinished(view: WebView, url: String?) = addOns()
+        override fun onPageFinished(view: WebView, url: String?) {
+            addOns()
+            syncBar()
+        }
 
         // Facebook przechodzi między rozmowami bez ładowania strony od nowa.
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
@@ -160,7 +163,7 @@ class MainActivity : Activity() {
     private inner class Chrome : WebChromeClient() {
         override fun onConsoleMessage(message: ConsoleMessage): Boolean {
             val start = "mek:$token:"
-            if (token.isEmpty() || !message.message().startsWith(start)) return super.onConsoleMessage(message)
+            if (!message.message().startsWith(start)) return super.onConsoleMessage(message)
             heard(message.message().removePrefix(start))
             return true
         }
@@ -218,6 +221,15 @@ class MainActivity : Activity() {
 
     private fun guarded(code: String) = "(() => { if (location.origin !== 'https://www.facebook.com' || !/^\\/messages(\\/|$)/.test(location.pathname)) return;\n" +
         code.replace("__MEK_TOKEN__", token) + "\n})()"
+
+    private val barCheck = Runnable {
+        if (isFinishing || isDestroyed) return@Runnable
+        if (!mayAddOn()) bar.visibility = View.VISIBLE
+        else webView.evaluateJavascript("window.__mekLayout?.status().said") { bar.visibility = if (it == "\"ready\"") View.GONE else View.VISIBLE }
+    }
+
+    /** Zdarzenia wczytywania i wiadomości ze strony nie mają stałej kolejności, więc na koniec pytamy o stan wprost. */
+    private fun syncBar() { bar.removeCallbacks(barCheck); bar.postDelayed(barCheck, 1200L) }
 
     /** Jedyne, co dodatek może powiedzieć aplikacji. */
     private fun heard(word: String) {

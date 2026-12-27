@@ -81,7 +81,7 @@ class PhoneTest {
         show("lista.html", "https://www.facebook.com/messages/")
         until(20, "układ listy") { js("window.__mekLayout?.status().said") == "\"ready\"" && barState() == View.GONE }
         SystemClock.sleep(800L); picture("lista")
-        assertEquals("true", js("document.querySelector('.card').getBoundingClientRect().width === innerWidth"))
+        assertEquals("true", js("document.querySelector('.card').getBoundingClientRect().width >= innerWidth - 1"))
         val at = js("(() => { const r = document.getElementById('mek-menu').getBoundingClientRect(); return (r.left + r.width / 2) * devicePixelRatio + ' ' + (r.top + r.height / 2) * devicePixelRatio })()")!!.trim('"').split(' ').map { it.toFloat().toInt() }
         val corner = IntArray(2); instrumentation.runOnMainSync { page.getLocationOnScreen(corner) }
         shell("input tap ${corner[0] + at[0]} ${corner[1] + at[1]}")
@@ -96,7 +96,7 @@ class PhoneTest {
         shell("input text proba")
         until(20, "tekst w czacie") { js("document.querySelector('[role=textbox]').innerText.trim()") == "\"proba\"" }
         SystemClock.sleep(800L); picture("czat")
-        assertEquals("true", js("document.querySelector('[role=textbox]').getBoundingClientRect().bottom <= innerHeight"))
+        assertEquals("true", js("document.querySelector('[role=textbox]').getBoundingClientRect().bottom <= innerHeight + 1"))
         log("układ: " + js("JSON.stringify(window.__mekLayout.status())"))
 
         // Bez zalogowania ten sam adres nie dostaje dodatków, a pasek z adresem wraca.

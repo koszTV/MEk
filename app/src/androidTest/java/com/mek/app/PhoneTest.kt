@@ -85,7 +85,7 @@ class PhoneTest {
         cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
         show("lista.html", "https://www.facebook.com/messages/")
         until(20, "układ listy") { js("window.__mekLayout?.status().said") == "\"ready\"" && barState() == View.GONE }
-        SystemClock.sleep(800L); picture("lista")
+        SystemClock.sleep(800L); clearSystemDialog(); picture("lista")
         assertEquals("true", js("document.querySelector('.card').getBoundingClientRect().width >= innerWidth - 1"))
         val at = js("(() => { const r = document.getElementById('mek-menu').getBoundingClientRect(); return (r.left + r.width / 2) * devicePixelRatio + ' ' + (r.top + r.height / 2) * devicePixelRatio })()")!!.trim('"').split(' ').map { it.toFloat().toInt() }
         val corner = IntArray(2); instrumentation.runOnMainSync { page.getLocationOnScreen(corner) }
@@ -147,7 +147,19 @@ class PhoneTest {
         assertEquals(store.bundled.scripts[0].code, store.active().scripts[0].code)
     }
 
+    /** Okno „Pixel Launcher isn't responding” należy do przeciążonego emulatora, nie do MEK-a. */
+    private fun clearSystemDialog() {
+        val window = instrumentation.uiAutomation.rootInActiveWindow ?: return
+        if (window.packageName == app.packageName || window.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) return
+        if (!window.findAccessibilityNodeInfosByText("MEK").isNullOrEmpty()) return // to byłby prawdziwy błąd
+        log("zamykam okno błędu emulatora")
+        var node = window.findAccessibilityNodeInfosByText("Close app").firstOrNull()
+        while (node != null && !node.isClickable) node = node.parent
+        node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+        SystemClock.sleep(1500L)
+    }
     private fun tapPage(height: Float) {
+        clearSystemDialog()
         val at = IntArray(2)
         SystemClock.sleep(1000L)
         instrumentation.runOnMainSync { page.getLocationOnScreen(at) }

@@ -55,7 +55,7 @@ class ListenService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, ListenService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, Notifier.QUIET).setSmallIcon(R.drawable.ic_status).setContentTitle("MEK").setContentText(shown)
-            .setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).setContentIntent(open)
+            .setGroup("nasluch").setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE).setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "Wyłącz powiadomienia", stop).build()).build()
     }
 

@@ -243,7 +243,13 @@ class PhoneTest {
         until(15, "zniknięcie po przeczytaniu") { shown("100000") == null }
 
         // Dotknięcie otwiera dokładnie ten czat, w tej samej wczytanej stronie.
-        shown("100001")!!.contentIntent.send()
+        shell("cmd statusbar expand-notifications"); SystemClock.sleep(2500L)
+        val spot = android.graphics.Rect()
+        until(20, "powiadomienie w pasku") {
+            val node = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Klub Wędkarski")?.firstOrNull { it.isVisibleToUser }
+            node?.getBoundsInScreen(spot); node != null && !spot.isEmpty
+        }
+        shell("input tap ${spot.centerX()} ${spot.centerY()}")
         until(20, "okno po dotknięciu") { var v = false; main { v = Page.visible }; v }
         until(6, "właściwy czat") { js("window.opened || ''") == "\"/messages/t/100001/\"" }
         assertEquals("\"visible\"", js("document.visibilityState"))

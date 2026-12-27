@@ -78,7 +78,7 @@ internal class Notifier(private val context: Context) {
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
             .setData(Uri.fromParts("mek-chat", chat.id, null)).putExtra(CHAT, chat.path).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        manager.notify(chat.id, NEWS_ID, base().setLargeIcon(face).setContentTitle(chat.name).setContentText(chat.lines.last().first).setStyle(style)
+        manager.notify(chat.id, NEWS_ID, base().setGroup("czat-${chat.id}").setLargeIcon(face).setContentTitle(chat.name).setContentText(chat.lines.last().first).setStyle(style)
             .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setWhen(chat.lines.last().second).setShowWhen(true)
             .setOnlyAlertOnce(silent).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(base().setContentTitle("MEK").setContentText("Nowa wiadomość").build()).build())
     }

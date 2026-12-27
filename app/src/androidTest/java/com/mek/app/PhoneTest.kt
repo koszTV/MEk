@@ -253,12 +253,10 @@ class PhoneTest {
 
         // Dotknięcie otwiera dokładnie ten czat, w tej samej wczytanej stronie.
         shell("cmd statusbar expand-notifications"); SystemClock.sleep(2500L)
-        val spot = android.graphics.Rect()
-        until(20, "powiadomienie w pasku") {
-            val node = find("Klub Wędkarski")
-            node?.getBoundsInScreen(spot); node != null && !spot.isEmpty
-        }
-        shell("input tap ${spot.centerX()} ${spot.centerY()}")
+        picture("przed-dotknieciem")
+        // Zostało tylko powiadomienie Klubu, więc jest na samej górze paska.
+        val size = app.resources.displayMetrics
+        shell("input tap ${size.widthPixels * 2 / 5} ${(android.graphics.Point().also { @Suppress("DEPRECATION") activity.windowManager.defaultDisplay.getRealSize(it) }.y * 0.342f).toInt()}")
         until(20, "okno po dotknięciu") { var v = false; main { v = Page.visible }; v }
         until(6, "właściwy czat") { js("window.opened || ''") == "\"/messages/t/100001/\"" }
         assertEquals("\"visible\"", js("document.visibilityState"))

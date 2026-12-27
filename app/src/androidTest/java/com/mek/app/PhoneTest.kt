@@ -1,5 +1,6 @@
 package com.mek.app
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.app.Notification
@@ -12,6 +13,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -91,8 +93,9 @@ class PhoneTest {
         assertEquals("true", js("document.querySelector('.card').getBoundingClientRect().width >= innerWidth - 1"))
         val at = js("(() => { const r = document.getElementById('mek-menu').getBoundingClientRect(); return (r.left + r.width / 2) * devicePixelRatio + ' ' + (r.top + r.height / 2) * devicePixelRatio })()")!!.trim('"').split(' ').map { it.toFloat().toInt() }
         val corner = IntArray(2); instrumentation.runOnMainSync { Page.view!!.getLocationOnScreen(corner) }
+        clearSystemDialog()
         shell("input tap ${corner[0] + at[0]} ${corner[1] + at[1]}")
-        until(15, "menu") { !instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Raport układu").isNullOrEmpty() }
+        until(15, "menu") { find("Raport układu") != null }
         SystemClock.sleep(800L); picture("menu")
         shell("input keyevent KEYCODE_BACK")
 
@@ -149,15 +152,21 @@ class PhoneTest {
         assertEquals(store.bundled.scripts[0].code, store.active().scripts[0].code)
     }
 
+    /** Zawartość wszystkich okien na ekranie, także paska powiadomień i okien systemu. */
+    private fun screens(): List<AccessibilityNodeInfo> = instrumentation.uiAutomation.run {
+        serviceInfo?.let { if (it.flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS == 0) { it.flags = it.flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS; serviceInfo = it; SystemClock.sleep(500L) } }
+        windows.mapNotNull { it.root }
+    }
+    private fun find(text: String) = screens().flatMap { it.findAccessibilityNodeInfosByText(text).orEmpty() }.firstOrNull { it.isVisibleToUser }
+
     /** Okno „Pixel Launcher isn't responding” należy do przeciążonego emulatora, nie do MEK-a. */
     private fun clearSystemDialog() {
-        val window = instrumentation.uiAutomation.rootInActiveWindow ?: return
-        if (window.packageName == app.packageName || window.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) return
-        if (!window.findAccessibilityNodeInfosByText("MEK").isNullOrEmpty()) return // to byłby prawdziwy błąd
+        val text = find("isn't responding") ?: return
+        if ("MEK" in text.text.toString()) return // to byłby prawdziwy błąd
         log("zamykam okno błędu emulatora")
-        var node = window.findAccessibilityNodeInfosByText("Close app").firstOrNull()
+        var node: AccessibilityNodeInfo? = find("Close app")
         while (node != null && !node.isClickable) node = node.parent
-        node?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+        node?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         SystemClock.sleep(1500L)
     }
     private fun tapPage(height: Float) {
@@ -194,7 +203,7 @@ class PhoneTest {
 
     /** Cała droga: włączone powiadomienia, okno zwinięte na 5 minut, wiadomość, dotknięcie, zamknięte okno, awaria strony. */
     @Test fun notificationsWhileAway() {
-        try { away() } finally { app.getSharedPreferences("mek", 0).edit().putBoolean("listen", false).commit() }
+        try { away() } finally { shell("cmd statusbar collapse"); app.getSharedPreferences("mek", 0).edit().putBoolean("listen", false).commit() }
     }
 
     private fun away() {
@@ -246,7 +255,7 @@ class PhoneTest {
         shell("cmd statusbar expand-notifications"); SystemClock.sleep(2500L)
         val spot = android.graphics.Rect()
         until(20, "powiadomienie w pasku") {
-            val node = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Klub Wędkarski")?.firstOrNull { it.isVisibleToUser }
+            val node = find("Klub Wędkarski")
             node?.getBoundsInScreen(spot); node != null && !spot.isEmpty
         }
         shell("input tap ${spot.centerX()} ${spot.centerY()}")

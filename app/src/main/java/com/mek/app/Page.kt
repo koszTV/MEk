@@ -63,6 +63,7 @@ internal object Page {
     var view: PageView? = null; private set
     private var screen: Screen? = null
     var visible = false; private set
+    private var away = false
     var kind = ""; private set
     private val token = UUID.randomUUID().toString() // inny przy każdym uruchomieniu
     private val handler = Handler(Looper.getMainLooper())
@@ -145,14 +146,14 @@ internal object Page {
 
     fun seen(now: Boolean) {
         if (now == visible) return
-        if (now) { visible = true; note("wrócił na ekran"); hide(false); openWanted() }
-        else { CookieManager.getInstance().flush(); note("zszedł z ekranu"); visible = false; hide(true) }
+        if (now) { visible = true; if (away) note("wrócił na ekran"); hide(false); openWanted() }
+        else { CookieManager.getInstance().flush(); note("zszedł z ekranu"); visible = false; away = true; hide(true) }
         ListenService.sync()
     }
 
-    private fun hide(away: Boolean) {
+    private fun hide(gone: Boolean) {
         // Bez nasłuchu nic nie udajemy: WebView sam mówi stronie, że jest niewidoczna.
-        view?.evaluateJavascript("window.__mekHidden?.(${away && ListenService.enabled(app)})", null)
+        view?.evaluateJavascript("window.__mekHidden?.(${gone && ListenService.enabled(app)})", null)
     }
 
     /** Po włączeniu albo wyłączeniu nasłuchu strona musi wczytać się z innym zestawem skryptów. */

@@ -194,6 +194,10 @@ class PhoneTest {
 
     /** Cała droga: włączone powiadomienia, okno zwinięte na 5 minut, wiadomość, dotknięcie, zamknięte okno, awaria strony. */
     @Test fun notificationsWhileAway() {
+        try { away() } finally { app.getSharedPreferences("mek", 0).edit().putBoolean("listen", false).commit() }
+    }
+
+    private fun away() {
         instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
         app.getSharedPreferences("mek_seen", 0).edit().clear().commit()
         open()
@@ -206,7 +210,7 @@ class PhoneTest {
         cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
         show("nowe.html", "https://www.facebook.com/messages/")
         rows(zofia, klub)
-        until(20, "skrypt powiadomień") { js("!!window.__mekNews && window.__mekNews.status().rozmowy === 2") == "true" }
+        until(20, "skrypt powiadomień") { js("!!window.__mekNews && window.__mekNews.scan() > 1e12") == "true" }
         js("window.marker = 'ta sama strona'")
 
         // Przy otwartym oknie nic nie dzwoni.
@@ -245,7 +249,7 @@ class PhoneTest {
         assertEquals("\"visible\"", js("document.visibilityState"))
         SystemClock.sleep(4000L)
         show("nowe.html", "https://www.facebook.com/messages/"); rows(zofia, klub)
-        until(20, "skrypt po powrocie") { js("!!window.__mekNews && window.__mekNews.status().rozmowy === 2") == "true" }
+        until(20, "skrypt po powrocie") { js("!!window.__mekNews && window.__mekNews.scan() > 1e12") == "true" }
         js("window.marker = 'ta sama strona'")
 
         // Zamknięte okno: strona zostaje i dalej słucha.

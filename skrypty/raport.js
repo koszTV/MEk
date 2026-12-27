@@ -25,13 +25,13 @@
     return out.join(" ");
   };
   // Mierzymy stronę bez układu MEK-a, żeby zobaczyć, co naprawdę daje Facebook. Oko tego nie zauważy.
-  const root = document.documentElement, on = root.getAttribute("data-mek");
+  const root = document.documentElement, on = root.getAttribute("data-mek"), layout = window.__mekLayout?.status() || null;
   root.removeAttribute("data-mek");
   try {
   const lines = [], seen = new Set();
-  lines.push("MEK raport 1", "ekran " + innerWidth + "x" + innerHeight + " dpr " + devicePixelRatio, "strona " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight,
+  lines.push("MEK raport 2", "ekran " + innerWidth + "x" + innerHeight + " dpr " + devicePixelRatio, "strona " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight,
     "adres " + path(location.href), "header-height " + (getComputedStyle(document.documentElement).getPropertyValue("--header-height").trim() || "brak"),
-    "układ " + JSON.stringify(window.__mekLayout?.status() || null));
+    "układ " + JSON.stringify(layout));
   const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > -50 && r.top < innerHeight + 400; };
   const chain = (name, el) => {
     if (!el) { lines.push("## " + name + ": brak"); return; }

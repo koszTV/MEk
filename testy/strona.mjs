@@ -7,7 +7,7 @@ const css = `:root{--header-height:56px}*{box-sizing:border-box}body{margin:0;ba
   .right{left:auto;right:0}.back{position:fixed;top:0;left:0;right:0;height:56px;background:#252728}
   .page{padding:calc(var(--header-height) + 16px) 16px 16px;height:100vh}
   .card{height:100%;background:#242526;border-radius:8px;box-shadow:0 1px 3px #000;display:flex;flex-direction:column;overflow:hidden}
-  .head{display:flex;flex-direction:row;align-items:center;padding:12px 16px}.head h1{margin:0;flex:1;font-size:24px}.head [role=button]{width:36px;height:36px;border-radius:50%;background:#3a3b3c;margin-left:8px;flex:none}
+  .head{position:relative;display:flex;flex-direction:row;align-items:center;padding:12px 16px}.head h1{margin:0;flex:1;font-size:24px}.head [role=button]{width:36px;height:36px;border-radius:50%;background:#3a3b3c;margin-left:8px;flex:none}
   .list{flex:1;overflow-y:auto;padding:0 8px}.list a{display:block;height:72px;padding:12px;color:inherit}
   .msgs{flex:1;overflow-y:auto}.write{display:flex;padding:8px}.write [role=textbox]{flex:1;min-height:36px;border-radius:18px;background:#3a3b3c;padding:8px}`;
 export const list = `<div class="page"><div class="card" role="navigation" aria-label="Lista wątków"><div class="head"><h1>Czaty</h1><div role="button" aria-label="Ustawienia">…</div><div role="button" aria-label="Nowa wiadomość">+</div></div>
@@ -16,3 +16,31 @@ export const chat = `<div class="page"><div class="card" role="main"><div class=
   <div class="msgs">${people.map(p => `<div role="row"><div role="gridcell" aria-label="${p} tajna treść">tajna treść</div></div>`).join("")}</div>
   <div class="write"><div role="button" aria-label="Załącz plik">z</div><div role="textbox" contenteditable="true" aria-label="Wiadomość do ${people[0]}"></div><div role="button" aria-label="Wyślij">w</div></div></div></div>`;
 export const page = (body, extra = "") => `<!doctype html><meta name=viewport content="width=device-width"><title>Messenger</title><style>${css}${extra}</style><body><div class="back"></div>${bar}<div id="app">${body}</div>`;
+
+// Druga atrapa: zagnieżdżenia, wymiary i sztywne „100vh - 56px” przepisane z raportu układu z telefonu (27.12.2026).
+const H = "calc(100vh - 56px)";
+const css2 = `*{box-sizing:border-box}body{margin:0;background:#1c1c1d;color:#e4e6eb;font:15px/1.2 sans-serif;min-height:${H}}a{color:inherit;text-decoration:none}
+  .z{position:relative;z-index:0}.col{display:flex;flex-direction:column}.ic{width:36px;height:36px;border-radius:999px;background:#3a3b3c;flex:none;display:flex;position:relative}
+  .fix{position:fixed;top:0;z-index:3;height:56px;display:flex;align-items:center}.nav{display:flex;height:56px;background:#252728}
+  .p8{height:${H};margin-bottom:calc(-1 * ${H})}.row{display:flex;height:${H};overflow:hidden;padding-right:16px;max-width:2560px}
+  .card{height:calc(100vh - 88px);margin:16px 0 0 16px;border-radius:8px;background:#242526;overflow:hidden;max-width:100%}
+  .lst{flex:1 1 300px;min-width:300px}.fill{position:relative;flex:1;min-height:0;overflow:hidden}.abs{position:absolute;inset:0;transform:translateX(0)}
+  .head{display:flex;margin:20px 16px 12px;height:17px;align-items:center}.head .t{flex:1;margin:-7px 0}.head h1{margin:0;font-size:24px}.head .ic{margin:-10px 0 -10px 12px}
+  .grid{flex:1;min-height:0;overflow-y:auto}.grid a{display:block;height:72px;margin:0 8px;padding:12px}
+  .main{width:100%;height:${H};padding-top:16px}.scroll{height:calc(100vh - 72px);overflow-y:auto}.scroll .card{margin:0 0 0 16px;flex:1;min-width:300px}
+  .chead{height:64px;flex:none;display:flex;align-items:center;padding:0 16px;gap:8px}.log{flex:1;min-height:0;overflow-y:auto}.write{height:60px;flex:none;display:flex;padding:12px 4px}
+  .write [role=textbox]{flex:1;min-width:0;background:#3a3b3c;border-radius:20px;padding:8px 12px;overflow:auto}.sr{position:absolute;width:1px;height:1px;overflow:hidden}`;
+const bar2 = `<div role="banner"><div class="fix" style="left:0;margin-left:16px;width:40px"><a href="/" aria-label="Facebook" role="link"><svg width="40" height="40"></svg></a></div>
+  <div class="fix" style="left:64px;width:80px"><input type="search" role="combobox" aria-label="Szukaj na Facebooku" style="width:32px;height:40px"></div>
+  <div role="navigation" aria-label="Facebook" class="nav"></div><div class="fix" style="right:16px;width:136px"><div role="navigation" aria-label="Menu i ustawienia konta" class="z" style="display:flex;gap:8px"><div role="button" class="ic" aria-label="Menu"></div><div role="button" class="ic" aria-label="Powiadomienia"></div><div role="button" class="ic" aria-label="Twój profil"></div></div></div></div>`;
+const nav2 = attr => `<div role="navigation" aria-label="Lista wątków" class="z col card lst" ${attr}><div class="fill"><div><div class="abs col">
+  <div class="z head"><div class="z t"><span><h1><a role="link" href="/messages/t/">Czaty</a></h1></span></div><div role="button" class="ic" aria-label="Ustawienia czatów"></div><a role="link" class="ic" href="/messages/new/" aria-label="Nowa wiadomość"></a></div>
+  <div style="padding:0 16px"><input type="search" aria-label="Szukaj w Messengerze" style="width:100%;height:36px"></div>
+  <div role="grid" aria-label="Czaty" class="z grid">${people.map((p, i) => `<a role="link" href="/messages/e2ee/t/10000${i}/">${p}: tajna treść ${i}</a>`).join("")}</div></div></div></div></div>`;
+export const list2 = nav2("");
+export const chat2 = nav2('style="position:absolute;height:0;width:300px"') + `<div role="main" aria-label="Rozmowa z ${people[0]}" class="z col main"><div class="z col scroll"><div class="z col card"><div class="chead">
+  <div role="button" class="ic" aria-label="Wstecz"></div><a role="link" href="/1000/" style="flex:1">${people[0]}</a><div role="button" class="ic" aria-label="Rozpocznij połączenie głosowe"></div><div role="button" class="ic" aria-label="Rozpocznij połączenie wideo z ${people[0]}"></div></div>
+  <div role="log" class="col log" aria-label="Wiadomości w konwersacji z ${people[0]}">${people.map(p => `<div role="article" style="min-height:60px" aria-label="${p} tajna treść">tajna treść</div>`).join("")}</div>
+  <div role="region" class="write"><div role="button" class="ic" aria-label="Załącz plik"></div><div role="textbox" contenteditable="true" aria-label="Napisz do ${people[0]}"></div><div role="button" class="ic" aria-label="Wyślij"></div></div></div></div></div>`;
+export const page2 = (body, extra = "") => `<!doctype html><meta name=viewport content="width=device-width"><title>Messenger</title><style>:root{--header-height:56px}${css2}${extra}</style><body><div><div><div><div class="z"><div class="z"><div class="z col">
+  ${bar2}<div class="col" style="position:relative;height:${H}"><h1 class="sr">Facebook</h1><div class="z col p8"><div class="z"><div class="z row" id="app">${body}</div></div></div></div></div></div></div></div></div></div><div role="alert" class="sr"></div>`;

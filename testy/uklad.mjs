@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { list, chat, page as html, people } from "./strona.mjs";
+import * as strona from "./strona.mjs";
+const { people } = strona;
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || "playwright");
 const layout = readFileSync(new URL("../skrypty/layout.js", import.meta.url), "utf8").replace("__MEK_TOKEN__", "T");
 const report = readFileSync(new URL("../skrypty/raport.js", import.meta.url), "utf8");
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 const LIST = "https://www.facebook.com/messages/", CHAT = "https://www.facebook.com/messages/e2ee/t/100000/";
-let count = 0;
-async function open(url, body, width = 411) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, hasTouch: true });
+let count = 0, list, chat, html, real;
+async function open(url, body, width = 384) {
+  const context = await browser.newContext({ viewport: { width, height: 707 }, hasTouch: true });
   const page = await context.newPage(), said = [];
   page.on("console", m => { if (m.text().startsWith("mek:T:")) said.push(m.text().slice(6)); });
   page.on("pageerror", e => { throw e; });
@@ -20,26 +21,32 @@ async function open(url, body, width = 411) {
 const test = async (name, body) => { await body(); count++; console.log("OK", name); };
 const box = (page, q) => page.locator(q).first().boundingBox();
 
+for (const [name, l, c, h] of [["atrapa ogólna", strona.list, strona.chat, strona.page], ["atrapa z raportu", strona.list2, strona.chat2, strona.page2]]) {
+console.log("==", name); list = l; chat = c; html = h; real = h === strona.page2;
 await test("lista zajmuje cały ekran, pasek znika, przycisk MEK-a działa", async () => {
   const t = await open(LIST, html(list)); await t.run();
   const card = await box(t.page, ".card");
-  assert.equal(card.x, 0); assert.equal(card.width, 411);
+  assert.equal(card.x, 0); assert.equal(card.width, 384);
+  if (real) { assert.equal(card.y, 0); assert.equal(card.height, 707); const g = await box(t.page, ".grid"); assert.equal(g.y + g.height, 707); }
   assert.equal(await t.page.locator(".bar >> visible=true").count(), 0);
   assert.deepEqual(t.said, ["ready"]);
   await t.page.locator("#mek-menu").tap(); assert.equal(t.said.at(-1), "menu");
   const m = await box(t.page, "#mek-menu"), plus = await box(t.page, "[aria-label='Nowa wiadomość']");
-  assert.ok(m.x >= plus.x + plus.width && m.x + m.width <= 411);
+  const dots = await box(t.page, "[aria-label^='Ustawienia']"), title = await box(t.page, "h1:not(.sr)");
+  assert.ok(m.x + m.width <= dots.x && Math.abs(m.y - dots.y) <= 1 && m.x > title.x + 70 && plus.x > dots.x);
   assert.equal(new URL(t.page.url()).pathname, "/messages/"); await t.done();
 });
 await test("czat: pole pisania zostaje na ekranie i działa, nagłówek zostaje", async () => {
   const t = await open(CHAT, html(chat)); await t.run();
-  assert.equal((await box(t.page, ".card")).width, 411);
+  assert.equal((await box(t.page, "[role=main].card, [role=main] .card")).width, 384);
   assert.ok(await t.page.locator("[aria-label='Wstecz']").isVisible());
-  assert.ok(await t.page.locator("[aria-label^='Rozpocznij']").isVisible());
+  assert.ok(await t.page.locator("[aria-label^='Rozpocznij']").first().isVisible());
+  if (real) { const c = await box(t.page, ".main .card"), w = await box(t.page, ".write"); assert.deepEqual([c.y, c.height, w.y + w.height], [0, 707, 707]); }
   await t.page.locator("[role=textbox]").tap(); await t.page.keyboard.type("Zażółć gęślą");
   assert.equal(await t.page.locator("[role=textbox]").innerText(), "Zażółć gęślą");
-  await t.page.setViewportSize({ width: 411, height: 450 }); await t.page.waitForTimeout(400);
-  const f = await box(t.page, "[role=textbox]"); assert.ok(f.y + f.height <= 450);
+  await t.page.setViewportSize({ width: 384, height: 450 }); await t.page.waitForTimeout(400);
+  const f = await box(t.page, "[role=textbox]"); assert.ok(f.y + f.height <= 450 && f.y > 350);
+  assert.equal(await t.page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1), true);
   assert.equal(await t.page.evaluate(() => document.activeElement.getAttribute("role")), "textbox"); await t.done();
 });
 await test("przejścia lista → czat → lista bez przeładowania", async () => {
@@ -47,7 +54,8 @@ await test("przejścia lista → czat → lista bez przeładowania", async () =>
   for (let i = 0; i < 3; i++) for (const [url, body, state] of [[CHAT, chat, "chat"], [LIST, list, "list"]]) {
     await t.page.evaluate(([u, b]) => { history.pushState(0, "", u); app.innerHTML = b; }, [url, body]); await t.page.waitForTimeout(400);
     const s = await t.status(); assert.equal(s.state, state); assert.equal(s.undone, 0);
-    assert.equal((await box(t.page, ".card")).width, 411);
+    assert.equal((await box(t.page, state === "chat" ? "[role=main].card, [role=main] .card" : ".card")).width, 384);
+    if (real) assert.equal(s.full, true);
     assert.equal(await t.page.locator("#mek-menu").count(), state === "list" ? 1 : 0);
   }
   await t.done();
@@ -69,7 +77,7 @@ await test("okno PIN-u w trakcie wyłącza układ, po zamknięciu wraca", async 
 await test("bezpiecznik: gdy zmiana psuje stronę, układ się wycofuje", async () => {
   const bad = "html[data-mek] .write{position:fixed;top:2000px}";
   const t = await open(CHAT, html(chat, bad)); await t.run();
-  assert.equal((await t.status()).undone, 1); assert.equal((await box(t.page, ".card")).x, 16);
+  assert.equal((await t.status()).undone, 1); assert.equal((await box(t.page, "[role=main].card, [role=main] .card")).x, 16);
   await t.page.evaluate(() => { for (let i = 0; i < 5; i++) app.append(document.createElement("i")); }); await t.page.waitForTimeout(500);
   assert.equal((await t.status()).undone, 1); assert.deepEqual(t.said, ["undone-chat"]); await t.done();
 });
@@ -78,8 +86,8 @@ await test("nieznana budowa strony: bez błędu i bez zmian", async () => {
   assert.equal(await t.page.evaluate(() => document.documentElement.hasAttribute("data-mek")), false); assert.deepEqual(t.said, []); await t.done();
 });
 await test("bez paska Facebooka nagłówek czatu i listy jest nietykalny", async () => {
-  const t = await open(CHAT, html(chat).replace(/<div role="banner"[\s\S]*?<div id="app">/, '<div id="app">').replace("56px}", "0px}")); await t.run();
-  assert.ok(await t.page.locator("[aria-label='Wstecz']").isVisible()); assert.ok(await t.page.locator("[aria-label^='Rozpocznij']").isVisible()); await t.done();
+  const t = await open(CHAT, html(chat, "[role=banner],.bar{display:none!important}")); await t.run();
+  assert.ok(await t.page.locator("[aria-label='Wstecz']").isVisible()); assert.ok(await t.page.locator("[aria-label^='Rozpocznij']").first().isVisible()); await t.done();
 });
 await test("w spoczynku skrypt nic nie robi", async () => {
   const t = await open(LIST, html(list)); await t.run();
@@ -96,5 +104,15 @@ await test("raport nie zawiera nazwisk, treści ani numerów rozmów", async () 
   }
   const t = await open(LIST, html(list + "<input type=password>")); assert.equal(await t.page.evaluate(report), "Na tym ekranie raport jest wyłączony."); await t.done();
 });
+}
+await test("gdy pełna wysokość by coś ucięła, zostaje samo schowanie paska", async () => {
+  html = strona.page2; const t = await open(LIST, html(strona.list2, ".grid{flex:none;height:458px}")); await t.run();
+  const s = await t.status(); assert.equal(s.full, false); assert.equal(s.undone, 0); assert.equal((await box(t.page, ".card")).x, 0); await t.done();
+});
+await test("długi tytuł listy: przycisk M nie wchodzi na tekst, zostaje pasek aplikacji", async () => {
+  const t = await open(LIST, html(strona.list2.replace(">Czaty</a>", ">Prośby o wiadomość</a>"))); await t.run();
+  assert.equal(await t.page.locator("#mek-menu").count(), 0); assert.deepEqual(t.said, ["nomenu"]); await t.done();
+});
+if (process.env.PICTURES) for (const [n, u, b] of [["lista", LIST, strona.list2], ["czat", CHAT, strona.chat2]]) { const t = await open(u, html(b)); await t.page.screenshot({ path: process.env.PICTURES + "/" + n + "-przed.png" }); await t.run(); await t.page.screenshot({ path: process.env.PICTURES + "/" + n + "-po.png" }); console.log(JSON.stringify(await t.status())); await t.done(); }
 await browser.close();
 console.log("Układ:", count, "prób przeszło");

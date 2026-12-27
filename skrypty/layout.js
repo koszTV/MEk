@@ -8,6 +8,7 @@
   const root = document.documentElement;
   const say = word => console.log("mek:" + token + ":" + word);
   const THREAD = 'a[href*="/messages/t/"],a[href*="/messages/e2ee/t/"]';
+  const threads = () => [...document.querySelectorAll(THREAD)].filter(a => /\/t\/[^/?#]+/.test(a.getAttribute("href")) && shown(a));
   const FIELD = '[role="textbox"][contenteditable="true"]';
 
   const style = document.createElement("style");
@@ -15,11 +16,14 @@
     html[data-mek]{--header-height:0px !important}
     html[data-mek] [data-mek-bar]{display:none !important}
     html[data-mek] [data-mek-wide]{padding-left:0 !important;padding-right:0 !important;margin-left:0 !important;margin-right:0 !important;max-width:none !important}
+    html[data-mek][data-mek-full] [data-mek-tall]{height:100vh !important;min-height:0 !important;max-height:none !important;padding-top:0 !important;padding-bottom:0 !important;margin-top:0 !important;margin-bottom:0 !important}
+    html[data-mek][data-mek-full]{overflow:hidden !important}
+    html[data-mek][data-mek-full] [data-mek-pull]{margin-bottom:-100vh !important}
     html[data-mek] [data-mek-card]{margin-left:0 !important;margin-right:0 !important;border-radius:0 !important;box-shadow:none !important}
-    #mek-menu{all:unset;box-sizing:border-box;flex:none;width:36px;height:36px;margin-left:8px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(128,128,128,.22);color:#ffb454}
+    #mek-menu{all:unset;box-sizing:border-box;position:absolute;z-index:1;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(128,128,128,.22);color:#ffb454}
     #mek-menu:active{opacity:.6}`;
 
-  let state = "", marked = [], blocked = "", said = "", undone = 0;
+  let cardNow = null, state = "", marked = [], blocked = "", said = "", undone = 0;
 
   const shown = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
   const kind = () => {
@@ -32,7 +36,7 @@
   /** Element, którego szukamy na danym ekranie: lista rozmów albo pole pisania. */
   const anchor = now => {
     if (now === "chat") return [...document.querySelectorAll(FIELD)].filter(shown).pop();
-    const links = [...document.querySelectorAll(THREAD)].filter(shown);
+    const links = threads();
     if (links.length < 2) return null;
     let box = links[0];
     while (box && !links.every(a => box.contains(a))) box = box.parentElement;
@@ -58,12 +62,12 @@
   };
 
   const mark = (el, name) => { el.setAttribute(name, ""); marked.push([el, name]); };
-  const clear = () => { for (const [el, name] of marked) el.removeAttribute(name); marked = []; root.removeAttribute("data-mek"); };
+  const clear = () => { for (const [el, name] of marked) el.removeAttribute(name); marked = []; root.removeAttribute("data-mek"); root.removeAttribute("data-mek-full"); };
 
   const score = now => {
     const a = anchor(now);
     if (!a) return -1;
-    if (now === "list") return [...document.querySelectorAll(THREAD)].filter(shown).length;
+    if (now === "list") return threads().length;
     const r = a.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return r.bottom <= innerHeight + 1 && top && (a.contains(top) || top.contains(a)) ? 1 : 0;
@@ -73,6 +77,7 @@
     const target = anchor(now);
     if (!target) return false;                      // strona jeszcze się wczytuje
     const before = score(now), width = target.getBoundingClientRect().width;
+    const bottom = el => el.getBoundingClientRect().bottom;
     for (const el of bars()) mark(el, "data-mek-bar");
     // Karta z rozmowami: pierwszy zaokrąglony przodek prawie na całą szerokość. Marginesy zdejmujemy od niej w górę.
     let card = target;
@@ -81,11 +86,26 @@
       if (r.width >= innerWidth * 0.8 && r.width <= innerWidth && parseFloat(s.borderTopLeftRadius) > 0 && r.height > innerHeight * 0.4) break;
       card = card.parentElement;
     }
-    if (card && card !== document.body) {
+    cardNow = card && card !== document.body ? card : null;
+    const under = cardNow ? bottom(card) - bottom(target) : 0;
+    if (cardNow) {
       mark(card, "data-mek-card");
       for (let el = card.parentElement; el && el !== root; el = el.parentElement) mark(el, "data-mek-wide");
+      // Facebook liczy wysokość jako „ekran minus pasek” na sztywno, więc po schowaniu paska zostaje pusty pas.
+      for (let el = card; el && el !== root; el = el.parentElement) {
+        if (el.getBoundingClientRect().height < innerHeight * 0.6) continue;
+        mark(el, "data-mek-tall");
+        if (parseFloat(getComputedStyle(el).marginBottom) < -innerHeight / 2) mark(el, "data-mek-pull");
+      }
     }
     root.setAttribute("data-mek", now);
+    if (cardNow) {
+      root.setAttribute("data-mek-full", "");
+      const r = card.getBoundingClientRect();
+      // Pełna wysokość zostaje tylko wtedy, gdy karta wypełnia ekran, a jej środek urósł razem z nią.
+      if (Math.abs(r.top) > 2 || Math.abs(r.bottom - innerHeight) > 2 || Math.abs(bottom(card) - bottom(target) - under) > 6 ||
+          root.scrollHeight > innerHeight + 2 || score(now) < before) root.removeAttribute("data-mek-full");
+    }
     const after = score(now), wide = target.getBoundingClientRect().width;
     if (after < before || wide < width - 2 || root.scrollWidth > innerWidth + 2) {
       clear();
@@ -97,30 +117,37 @@
     return true;
   }
 
-  /** Mały przycisk MEK-a w nagłówku listy, obok przycisków Messengera. */
+  /** Mały przycisk MEK-a w nagłówku listy, na lewo od przycisków Messengera. Nie bierze udziału w układzie strony,
+   *  więc niczego nie przesuwa. Gdy nie ma na niego miejsca, zostaje pasek aplikacji. */
   function button() {
     let b = document.getElementById("mek-menu");
     if (b && shown(b)) return true;
     b?.remove();
-    const title = [...document.querySelectorAll('h1,[role="heading"]')].find(h => shown(h) && h.getBoundingClientRect().top < 200 && !h.closest('[role="dialog"]'));
+    const title = [...document.querySelectorAll('h1,[role="heading"]')].find(h => { const r = h.getBoundingClientRect(); return shown(h) && r.width > 20 && r.height > 12 && r.top < 200 && !h.closest('[role="dialog"]'); });
     if (!title) return false;
-    const line = title.getBoundingClientRect(), mid = line.top + line.height / 2;
+    const range = document.createRange(); range.selectNodeContents(title);
+    const line = title.getBoundingClientRect(), text = range.getBoundingClientRect(), mid = line.top + line.height / 2;
     const near = [...document.querySelectorAll('[role="button"],a[aria-label],button')].filter(el => {
       const r = el.getBoundingClientRect();
       return shown(el) && r.width >= 28 && r.width <= 48 && Math.abs(r.top + r.height / 2 - mid) < 16 && r.left > line.left + 40;
     }).sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left);
     if (!near.length) return false;
-    // Rząd przycisków: najbliższy przodek ułożony poziomo.
-    let row = near[near.length - 1].parentElement;
-    while (row && !(getComputedStyle(row).display.includes("flex") && getComputedStyle(row).flexDirection === "row" && row.contains(near[0]))) row = row.parentElement;
-    if (!row || row.getBoundingClientRect().height > 80) return false;
+    let home = title.parentElement;
+    while (home && !(home.contains(near[0]) && getComputedStyle(home).position !== "static")) home = home.parentElement;
+    if (!home || home === document.body) return false;
+    const first = near[0].getBoundingClientRect(), box = home.getBoundingClientRect(), size = 36;
+    const gap = near[1] ? Math.min(16, Math.max(4, near[1].getBoundingClientRect().left - first.right)) : 8;
+    const textEnd = [...title.querySelectorAll("a,span")].reduce((end, el) => el.children.length ? end : Math.max(end, el.getBoundingClientRect().right), 0) || text.right;
+    if (first.left - gap - size < textEnd + 4) return false;
     b = document.createElement("button");
     b.id = "mek-menu"; b.type = "button"; b.setAttribute("aria-label", "Menu MEK");
+    b.style.right = box.right - first.left + gap + "px";
+    b.style.top = first.top + (first.height - size) / 2 - box.top + "px";
     b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18V6l7 7 7-7v12"/></svg>';
     b.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); say("menu"); });
-    row.append(b);
-    const r = b.getBoundingClientRect();
-    if (r.right > innerWidth + 1 || r.left < 0) { b.remove(); return false; }
+    home.append(b);
+    const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (r.right > innerWidth || r.left < 0 || !hit || !b.contains(hit)) { b.remove(); return false; }
     return true;
   }
 
@@ -148,6 +175,7 @@
   new MutationObserver(soon).observe(root, { childList: true, subtree: true });
   addEventListener("popstate", soon);
   addEventListener("resize", soon);
-  window.__mekLayout = { check: next => { if (next !== token) { token = next; said = ""; } soon(); }, status: () => ({ state, blocked, said, undone, marks: marked.map(m => m[1]).sort() }) };
+  window.__mekLayout = { check: next => { if (next !== token) { token = next; said = ""; } soon(); }, status: () => ({ state, blocked, said, undone, full: root.hasAttribute("data-mek-full"), menu: !!document.getElementById("mek-menu"),
+    card: cardNow?.isConnected ? ["left", "top", "width", "height"].map(k => Math.round(cardNow.getBoundingClientRect()[k])) : null, marks: [...new Set(marked.map(m => m[1]))].map(n => n.slice(9) + " " + marked.filter(m => m[1] === n).length) }) };
   soon();
 })();

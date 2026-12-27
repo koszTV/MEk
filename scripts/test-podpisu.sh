@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sprawdza podpisywanie jednorazowym kluczem zrobionym przez klucz.ps1. Użycie: test-podpisu.sh FOLDER_KLUCZA APK WYNIKI
+# Sprawdza podpisywanie jednorazowym kluczem zrobionym przez klucz.sh. Użycie: test-podpisu.sh FOLDER_KLUCZA APK WYNIKI
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 export MEK_SIGNING_BUNDLE; MEK_SIGNING_BUNDLE="$(cat "$1/bundle.json")"

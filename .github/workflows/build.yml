@@ -13,24 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Skrypt klucza musi działać w zwykłym PowerShellu z Windows. Klucz z tego zadania jest jednorazowy.
-  windows-key:
-    runs-on: windows-latest
+  # Skrypt klucza dla Linuksa. Klucz z tego zadania jest jednorazowy.
+  key:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - shell: powershell
-        run: |
-          & scripts\klucz.ps1 -Folder "$env:RUNNER_TEMP\klucz" -BezOkien
-          $first = Get-Content "$env:RUNNER_TEMP\klucz\odcisk.txt"
-          & scripts\klucz.ps1 -Folder "$env:RUNNER_TEMP\klucz" -BezOkien
-          if ((Get-Content "$env:RUNNER_TEMP\klucz\odcisk.txt") -ne $first) { throw 'Drugie uruchomienie zmienilo klucz' }
-          if (@(Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -like '*MEK Android*').Count) { throw 'Klucz zostal w magazynie Windows' }
+      - run: |
+          k=/tmp/klucz
+          bash scripts/klucz.sh "$k" --tylko-klucz
+          first="$(cat "$k/odcisk.txt")"
+          bash scripts/klucz.sh "$k" --tylko-klucz
+          test "$(cat "$k/odcisk.txt")" = "$first"
+          mkdir /tmp/pusty && ! bash scripts/klucz.sh /tmp/pusty --tylko-klucz
       - uses: actions/upload-artifact@v4
-        with: { name: jednorazowy-klucz-testowy, path: '${{ runner.temp }}/klucz', retention-days: 1 }
+        with: { name: jednorazowy-klucz-testowy, path: /tmp/klucz, retention-days: 1 }
 
   build:
-    needs: windows-key
+    needs: key
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

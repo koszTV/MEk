@@ -8,9 +8,9 @@ Nieoficjalna aplikacja na Androida, która otwiera stronę wiadomości Facebooka
 - **Aktualizacja dodatków** to jedna paczka podpisana kluczem APK. Instaluje się dopiero po zgodzie w menu.
 - MEK prosi o wersję strony „na komputer”, jak Chrome po zaznaczeniu tej opcji. Nie obchodzi blokad ani weryfikacji.
 
-## Klucz (raz, na Windowsie)
+## Klucz (raz, na Linuksie)
 
-`scripts/klucz.ps1` tworzy klucz w folderze `mek-klucz` w katalogu użytkownika i pomaga wkleić go jako sekret `MEK_SIGNING_BUNDLE`. Identyfikator `com.mek.app` i klucz nigdy się nie zmieniają.
+`scripts/klucz.sh` tworzy klucz w folderze `~/mek-klucz` i pomaga dodać go jako sekret `MEK_SIGNING_BUNDLE`. Identyfikator `com.mek.app` i klucz nigdy się nie zmieniają.
 
 ## Wydawanie
 

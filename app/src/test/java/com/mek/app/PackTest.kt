@@ -11,7 +11,7 @@ import java.security.PublicKey
 import java.security.cert.CertificateFactory
 import java.util.Base64
 
-/** Paczka podpisana prawdziwym skryptem wydania i kluczem z klucz.ps1 (jednorazowym). */
+/** Paczka podpisana prawdziwym skryptem wydania i kluczem z klucz.sh (jednorazowym). */
 class PackTest {
     private lateinit var raw: ByteArray
     private lateinit var key: PublicKey

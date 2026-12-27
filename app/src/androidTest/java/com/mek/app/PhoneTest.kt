@@ -44,7 +44,7 @@ class PhoneTest {
     private fun until(seconds: Int, what: String, ok: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + seconds * 1000L
         while (SystemClock.elapsedRealtime() < end) { if (ok()) return; SystemClock.sleep(250L) }
-        picture("timeout"); fail("Nie doczekałem się: $what\n" + Journal.read(app).joinToString("\n"))
+        picture("timeout"); fail("Nie doczekałem się: $what; pasek ${barState()}, układ ${js("JSON.stringify(window.__mekLayout?.status() || null)")}, okno ${js("innerWidth + 'x' + innerHeight")}\n" + Journal.read(app).joinToString("\n"))
     }
     private fun journal(part: String) = Journal.read(app).any { part in it }
     private fun open() {
@@ -79,6 +79,7 @@ class PhoneTest {
         open()
         // Najpierw niech prawdziwa strona skończy: ona sama kasuje udawane zalogowanie.
         until(60, "prawdziwa strona") { js("document.readyState === 'complete' && location.pathname.startsWith('/login')") == "true" }
+        instrumentation.runOnMainSync { page.settings.blockNetworkLoads = true }
         show("czat.html", "https://www.facebook.com/pusta")
         SystemClock.sleep(3000L)
         cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
@@ -106,7 +107,7 @@ class PhoneTest {
         // Bez zalogowania ten sam adres nie dostaje dodatków, a pasek z adresem wraca.
         cookie("c_user=; Domain=.facebook.com; Path=/; Secure; Max-Age=0")
         show("lista.html", "https://www.facebook.com/messages/")
-        SystemClock.sleep(2500L)
+        SystemClock.sleep(3500L)
         assertEquals("\"undefined\"", js("typeof window.__mekLayout"))
         assertEquals(View.VISIBLE, barState())
         instrumentation.runOnMainSync { activity.finish() }

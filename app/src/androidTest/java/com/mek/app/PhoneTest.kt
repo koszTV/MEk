@@ -2,6 +2,8 @@ package com.mek.app
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.IntentFilter
@@ -31,14 +33,14 @@ class PhoneTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext
     private lateinit var activity: MainActivity
-    private val page get() = MainActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }.get(activity) as WebView
+    private val page: WebView get() { var v: WebView? = null; instrumentation.runOnMainSync { v = Page.view }; return v!! }
 
     private fun log(text: String) { Log.i("MekTest", text) }
     private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
     private fun picture(name: String) { shell("screencap -p /data/local/tmp/mek-$name.png") }
     private fun js(code: String): String? {
         val latch = CountDownLatch(1); var value: String? = null
-        instrumentation.runOnMainSync { page.evaluateJavascript(code) { value = it; latch.countDown() } }
+        instrumentation.runOnMainSync { Page.view!!.evaluateJavascript(code) { value = it; latch.countDown() } }
         return if (latch.await(20, TimeUnit.SECONDS)) value else null
     }
     private fun until(seconds: Int, what: String, ok: () -> Boolean) {
@@ -53,8 +55,8 @@ class PhoneTest {
     /** Własna strona testu pod adresem Facebooka, żeby sprawdzić MEK-a bez konta. */
     private fun fake(body: String) {
         instrumentation.runOnMainSync {
-            page.stopLoading()
-            page.loadDataWithBaseURL("https://www.facebook.com/messages/t/1", "<title>Messenger</title><body>$body", "text/html", "utf-8", null)
+            Page.view!!.stopLoading()
+            Page.view!!.loadDataWithBaseURL("https://www.facebook.com/messages/t/1", "<title>Messenger</title><body>$body", "text/html", "utf-8", null)
         }
         until(30, "strona testowa") { js("document.body && !!document.getElementById('mek')") == "true" }
     }
@@ -70,7 +72,7 @@ class PhoneTest {
     }
     private fun show(file: String, address: String) {
         val html = instrumentation.context.assets.open(file).bufferedReader().use { it.readText() }
-        instrumentation.runOnMainSync { page.stopLoading(); page.loadDataWithBaseURL(address, html, "text/html", "utf-8", address) }
+        instrumentation.runOnMainSync { Page.view!!.stopLoading(); Page.view!!.loadDataWithBaseURL(address, html, "text/html", "utf-8", address) }
         until(30, file) { js("location.href === '$address' && !!document.getElementById('app')") == "true" }
     }
 
@@ -79,7 +81,7 @@ class PhoneTest {
         open()
         // Najpierw niech prawdziwa strona skończy: ona sama kasuje udawane zalogowanie.
         until(60, "prawdziwa strona") { js("document.readyState === 'complete' && location.pathname.startsWith('/login')") == "true" }
-        instrumentation.runOnMainSync { page.settings.blockNetworkLoads = true }
+        instrumentation.runOnMainSync { Page.view!!.settings.blockNetworkLoads = true }
         show("czat.html", "https://www.facebook.com/pusta")
         SystemClock.sleep(3000L)
         cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
@@ -88,7 +90,7 @@ class PhoneTest {
         SystemClock.sleep(800L); clearSystemDialog(); picture("lista")
         assertEquals("true", js("document.querySelector('.card').getBoundingClientRect().width >= innerWidth - 1"))
         val at = js("(() => { const r = document.getElementById('mek-menu').getBoundingClientRect(); return (r.left + r.width / 2) * devicePixelRatio + ' ' + (r.top + r.height / 2) * devicePixelRatio })()")!!.trim('"').split(' ').map { it.toFloat().toInt() }
-        val corner = IntArray(2); instrumentation.runOnMainSync { page.getLocationOnScreen(corner) }
+        val corner = IntArray(2); instrumentation.runOnMainSync { Page.view!!.getLocationOnScreen(corner) }
         shell("input tap ${corner[0] + at[0]} ${corner[1] + at[1]}")
         until(15, "menu") { !instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Raport układu").isNullOrEmpty() }
         SystemClock.sleep(800L); picture("menu")
@@ -127,7 +129,7 @@ class PhoneTest {
         var served: ByteArray? = null
         val store = PackStore(app, listOf(keys.public)) { served }
         store.restore()
-        assertEquals(listOf("layout.js", "raport.js"), store.active().scripts.map { it.file })
+        assertEquals(listOf("layout.js", "ukryty.js", "powiadomienia.js", "raport.js"), store.active().scripts.map { it.file })
         assertNull("brak paczki na serwerze", store.check())
         served = envelope(10, apk, "/* nowy */")
         val found = store.check()!!
@@ -162,7 +164,7 @@ class PhoneTest {
         clearSystemDialog()
         val at = IntArray(2)
         SystemClock.sleep(1000L)
-        instrumentation.runOnMainSync { page.getLocationOnScreen(at) }
+        instrumentation.runOnMainSync { Page.view!!.getLocationOnScreen(at) }
         shell("input tap ${at[0] + page.width / 2} ${at[1] + (page.height * height).toInt()}")
     }
 
@@ -182,19 +184,89 @@ class PhoneTest {
         assertTrue(journal("start MEK-a"))
     }
 
-    @Test fun titleInBackgroundIsNoted() {
+    private fun main(block: () -> Unit) = instrumentation.runOnMainSync(block)
+    private fun shown(id: String) = app.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == id }?.notification
+    private fun title(n: Notification?) = n?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+    private fun lines(n: Notification?) = n?.extras?.getParcelableArray(Notification.EXTRA_MESSAGES)?.map { (it as android.os.Bundle).getCharSequence("text").toString() }
+    private fun rows(vararg list: String) { js("setRows([" + list.joinToString(",") + "])") }
+    private val zofia = "{id:100000,name:'Zofia Testowa',text:'Cześć',age:'5 min'}"
+    private val klub = "{id:100001,name:'Klub Wędkarski',text:'Bartek: jadę',age:'2 godz.',plain:true}"
+
+    /** Cała droga: włączone powiadomienia, okno zwinięte na 5 minut, wiadomość, dotknięcie, zamknięte okno, awaria strony. */
+    @Test fun notificationsWhileAway() {
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
+        app.getSharedPreferences("mek_seen", 0).edit().clear().commit()
         open()
-        fake("<p id=mek>test</p>")
-        instrumentation.runOnMainSync { BackgroundTrialService.start(activity) }
-        until(15, "usługa") { BackgroundTrialService.running }
-        js("setTimeout(() => document.title = '(3) Messenger', 20000)")
+        until(60, "prawdziwa strona") { js("document.readyState === 'complete' && location.pathname.startsWith('/login')") == "true" }
+        main { ListenService.enable(activity, true) }
+        SystemClock.sleep(8000L)
+        main { Page.view!!.settings.blockNetworkLoads = true }
+        show("czat.html", "https://www.facebook.com/pusta")
+        SystemClock.sleep(3000L)
+        cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
+        show("nowe.html", "https://www.facebook.com/messages/")
+        rows(zofia, klub)
+        until(20, "skrypt powiadomień") { js("!!window.__mekNews && window.__mekNews.status().rozmowy === 2") == "true" }
+        js("window.marker = 'ta sama strona'")
+
+        // Przy otwartym oknie nic nie dzwoni.
+        rows("{id:100000,name:'Zofia Testowa',text:'Widzę to na ekranie',age:'teraz',unread:true}", klub)
+        SystemClock.sleep(4000L); assertNull(shown("100000"))
+        rows(zofia, klub); SystemClock.sleep(1500L)
+
         shell("input keyevent KEYCODE_HOME")
         until(20, "zejście z ekranu") { journal("zszedł z ekranu") }
-        until(60, "sygnał z tytułu") { journal("[w tle] tytuł: nieprzeczytane 3") }
-        instrumentation.runOnMainSync { BackgroundTrialService.stop(activity) }
-        until(15, "koniec usługi") { !BackgroundTrialService.running }
-        assertTrue(journal("próba w tle: koniec"))
-        instrumentation.runOnMainSync { activity.finish() }
+        var worst = 0L
+        repeat(10) {
+            SystemClock.sleep(30_000L)
+            val beat = app.getSharedPreferences("mek", 0).getLong("beat", 0L)
+            worst = maxOf(worst, (System.currentTimeMillis() - beat) / 1000)
+            assertEquals("strona ma wiedzieć, że nikt nie patrzy", "\"hidden\"", js("document.visibilityState"))
+        }
+        log("5 minut w tle, najdłuższa cisza strony: ${worst}s")
+        assertTrue("strona stanęła: $worst", worst < 90)
+        rows("{id:100001,name:'Klub Wędkarski',text:'Bartek: już jestem',age:'teraz',unread:true,plain:true}", zofia)
+        until(15, "powiadomienie") { shown("100001") != null }
+        assertEquals("Klub Wędkarski", title(shown("100001"))); assertEquals(listOf("Bartek: już jestem"), lines(shown("100001")))
+        rows("{id:100001,name:'Klub Wędkarski',text:'Bartek: już jestem',age:'1 min',unread:true,plain:true}", zofia)
+        SystemClock.sleep(20_000L)
+        assertEquals("jedna wiadomość, jedno powiadomienie", 1, lines(shown("100001"))!!.size)
+        rows("{id:100001,name:'Klub Wędkarski',text:'Ola: czekamy',age:'teraz',unread:true,plain:true}", "{id:100000,name:'Zofia Testowa',text:'Hej',age:'teraz',unread:true}")
+        until(15, "drugi czat") { shown("100000") != null && lines(shown("100001"))!!.size == 2 }
+        shell("cmd statusbar expand-notifications"); SystemClock.sleep(2500L); picture("powiadomienia"); shell("cmd statusbar collapse"); SystemClock.sleep(1000L)
+        // Przeczytane gdzie indziej znika.
+        rows("{id:100001,name:'Klub Wędkarski',text:'Ola: czekamy',age:'teraz',unread:true,plain:true}", "{id:100000,name:'Zofia Testowa',text:'Hej',age:'1 min'}")
+        until(15, "zniknięcie po przeczytaniu") { shown("100000") == null }
+
+        // Dotknięcie otwiera dokładnie ten czat, w tej samej wczytanej stronie.
+        shown("100001")!!.contentIntent.send()
+        until(20, "okno po dotknięciu") { var v = false; main { v = Page.visible }; v }
+        until(6, "właściwy czat") { js("window.opened || ''") == "\"/messages/t/100001/\"" }
+        assertEquals("\"visible\"", js("document.visibilityState"))
+        SystemClock.sleep(4000L)
+        show("nowe.html", "https://www.facebook.com/messages/"); rows(zofia, klub)
+        until(20, "skrypt po powrocie") { js("!!window.__mekNews && window.__mekNews.status().rozmowy === 2") == "true" }
+        js("window.marker = 'ta sama strona'")
+
+        // Zamknięte okno: strona zostaje i dalej słucha.
+        main { activity.finish() }
+        until(20, "zamknięcie okna") { var v = true; main { v = Page.visible }; !v }
+        SystemClock.sleep(45_000L)
+        rows("{id:100000,name:'Zofia Testowa',text:'Jesteś?',age:'teraz',unread:true}", klub)
+        until(15, "powiadomienie po zamknięciu okna") { lines(shown("100000"))?.last() == "Jesteś?" }
+        open()
+        assertEquals("\"ta sama strona\"", js("window.marker"))
+        until(10, "okno znów widoczne") { js("document.visibilityState") == "\"visible\"" }
+
+        // Awaria strony w tle: sama się podnosi, a MEK działa dalej.
+        main { activity.finish() }; SystemClock.sleep(3000L)
+        var old: WebView? = null; main { old = Page.view; old!!.loadUrl("chrome://crash") }
+        until(30, "nowa strona po awarii") { var ok = false; main { ok = Page.view != null && Page.view !== old }; ok }
+        assertTrue(journal("strona padła"))
+        main { ListenService.enable(app, false) }
+        until(20, "koniec nasłuchu") { app.getSystemService(NotificationManager::class.java).activeNotifications.none { it.notification.channelId == Notifier.QUIET } }
+        cookie("c_user=; Domain=.facebook.com; Path=/; Secure; Max-Age=0")
+        Journal.read(app).takeLast(30).forEach { log("dziennik: $it") }
     }
 
     @Test fun pageGetsMicrophoneAndCamera() {

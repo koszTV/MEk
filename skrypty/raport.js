@@ -7,7 +7,7 @@
     "otwórz zamknij wstecz wróć nowa nowy menu ustawienia opcje więcej inne konta konto szukaj wyszukaj w na i z do o się nie połączenie połączenia głosowe wideo zadzwoń rozpocznij " +
     "informacje konwersacji konwersacja szczegóły naklejkę naklejka naklejki gif emoji polub kciuk plik pliki załącz dodaj zdjęcie zdjęcia nagraj klip głosowy audio odpowiedz reaguj reakcja " +
     "powiadomienia twój profil strona główna zawartość dolna górna nagłówek stopka wszystkie nieprzeczytane grupy społeczności archiwum prośby marketplace przewiń dół " +
-    "chats chat message messages send open close back new more menu search voice video call info sticker file photo").split(" "));
+    "ty min godz dzień dni tydz tyg teraz nieprzeczytana odpowiedzieć kontynuować oznacz jako przeczytane wyciszono aktywny aktywna wysłano chats chat message messages send open close back new more menu search voice video call info sticker file photo").split(" "));
   const clean = text => (text || "").trim().split(/\s+/).slice(0, 12).map(w => WORDS.has(w.toLowerCase().replace(/[^\p{L}]/gu, "")) ? w.replace(/[^\p{L}]/gu, "") : "…").join(" ").replace(/(… ?)+/g, "… ").trim();
   const path = href => { try { return new URL(href, location.href).pathname.split("/").map(p => ["", "messages", "t", "e2ee", "new", "requests", "archived", "groupcall"].includes(p) ? p : "#").join("/"); } catch (_) { return "?"; } };
   const n = Math.round;
@@ -29,7 +29,7 @@
   root.removeAttribute("data-mek");
   try {
   const lines = [], seen = new Set();
-  lines.push("MEK raport 2", "ekran " + innerWidth + "x" + innerHeight + " dpr " + devicePixelRatio, "strona " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight,
+  lines.push("MEK raport 3", "ekran " + innerWidth + "x" + innerHeight + " dpr " + devicePixelRatio, "strona " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight,
     "adres " + path(location.href), "header-height " + (getComputedStyle(document.documentElement).getPropertyValue("--header-height").trim() || "brak"),
     "układ " + JSON.stringify(layout));
   const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > -50 && r.top < innerHeight + 400; };
@@ -46,6 +46,17 @@
   chain("pole pisania", all('[role="textbox"][contenteditable="true"]').pop());
   chain("wiadomość", all('[role="main"] [role="row"],[role="main"] [role="gridcell"]').pop());
   chain("pasek", document.elementsFromPoint(24, 28)[0]);
+  // Budowa wiersza rozmowy: po niej MEK poznaje nową wiadomość.
+  lines.push("## powiadomienia " + JSON.stringify(window.__mekNews?.status() || null));
+  for (const row of threads.filter(a => /\/t\/\d/.test(a.getAttribute("href"))).slice(0, 4)) {
+    lines.push("wiersz " + describe(row));
+    for (const e of [...row.querySelectorAll("*")].slice(0, 90)) {
+      const own = [...e.childNodes].filter(n => n.nodeType === 3 && n.data.trim()).map(n => clean(n.data)).join("|"), s = getComputedStyle(e);
+      const r = e.getBoundingClientRect(), dot = r.width >= 6 && r.width <= 16 && Math.abs(r.width - r.height) < 2 && !e.children.length;
+      if (!own && !dot && !e.hasAttribute("aria-label") && !/^(img|image|title|abbr|time)$/i.test(e.tagName)) continue;
+      lines.push("  " + describe(e) + (own ? ' "' + own + '" w' + s.fontWeight : "") + (dot ? " tło " + s.backgroundColor : ""));
+    }
+  }
   lines.push("## elementy, rozmów na liście " + threads.length);
   const roles = all('[role]:not([role="presentation"]):not([role="none"]):not([role="row"]):not([role="gridcell"]):not([role="img"]),h1,h2,input,textarea,button,video,audio').filter(e => !seen.has(e) && !threads.slice(2).some(t => t === e || t.contains(e))).slice(0, 110);
   for (const e of roles) lines.push("- " + describe(e));

@@ -39,6 +39,16 @@ internal object Site {
         signedIn && scheme.equals("https", true) && (port == -1 || port == 443) && host.equals("www.facebook.com", true) &&
             (path == "/messages" || path.orEmpty().startsWith("/messages/"))
 
+    private val CHAT = Regex("/messages/(?:e2ee/)?t/(\\d{1,25})/?")
+
+    fun isChat(path: String?) = path != null && CHAT.matches(path)
+
+    /** Ten sam identyfikator, także gdy jeden adres jest szyfrowany, a drugi nie. */
+    fun sameChat(a: String?, b: String?): Boolean {
+        val x = a?.let(CHAT::matchEntire)?.groupValues?.get(1) ?: return false
+        return x == b?.let(CHAT::matchEntire)?.groupValues?.get(1)
+    }
+
     /** Licznik nieprzeczytanych z tytułu, np. „(2) Messenger” → 2. Brak licznika → 0. */
     fun unread(title: String?): Int =
         Regex("^\\s*\\((\\d{1,4})\\+?\\)").find(title.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0

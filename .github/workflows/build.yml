@@ -46,6 +46,8 @@ jobs:
           npm install --no-save --silent playwright@1.56.1
           CHROME="$(command -v google-chrome)" node testy/uklad.mjs > uklad.txt 2>&1 || { cat uklad.txt; echo "::error::$(tail -c 1500 uklad.txt | tr '\n' ' ')"; exit 1; }
           cat uklad.txt
+          CHROME="$(command -v google-chrome)" node testy/powiadomienia.mjs > pow.txt 2>&1 || { cat pow.txt; echo "::error::$(tail -c 1500 pow.txt | tr '\n' ' ')"; exit 1; }
+          cat pow.txt
           node testy/strony.mjs app/src/androidTest/assets
       - name: Testy kodu i APK
         run: |
@@ -67,7 +69,7 @@ jobs:
   phone:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:

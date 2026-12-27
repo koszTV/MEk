@@ -7,10 +7,24 @@
     "changes": "Lista i czat sięgają do samego dołu i góry ekranu, bez pustego pasa. Przycisk M obok „Czaty” zamiast paska MENU MEK."
   },
   {
+    "file": "ukryty.js",
+    "name": "Strona w tle",
+    "version": "1.0",
+    "when": "listen",
+    "changes": "Gdy MEK-a nie ma na ekranie, Facebook nie widzi Cię jako aktywnego i nie oznacza czatów jako przeczytane."
+  },
+  {
+    "file": "powiadomienia.js",
+    "name": "Powiadomienia",
+    "version": "1.0",
+    "when": "listen",
+    "changes": "Rozpoznaje nowe wiadomości na liście rozmów."
+  },
+  {
     "file": "raport.js",
     "name": "Raport układu",
-    "version": "1.1",
+    "version": "1.2",
     "when": "report",
-    "changes": "Raport pokazuje też, co zmienił układ."
+    "changes": "Raport opisuje też wiersz rozmowy, potrzebny powiadomieniom."
   }
 ]

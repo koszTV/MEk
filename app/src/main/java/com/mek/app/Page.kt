@@ -1,0 +1,408 @@
+package com.mek.app
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.MutableContextWrapper
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONObject
+import java.util.UUID
+
+/**
+ * WebView zamraża stronę kilka minut po zejściu okna z ekranu, także gdy działa usługa. Z [awake] strona dalej pracuje,
+ * a o tym, że nikt nie patrzy, dowiaduje się ze skryptu ukryty.js. Dlatego włączamy to dopiero, gdy skrypt już jest.
+ */
+internal class PageView(context: Context) : WebView(MutableContextWrapper(context)) {
+    var awake = false
+    override fun onWindowVisibilityChanged(visibility: Int) =
+        super.onWindowVisibilityChanged(if (awake) View.VISIBLE else visibility)
+}
+
+/**
+ * Jedna strona rozmów na całą aplikację. Okno ją tylko pokazuje: po zamknięciu okna strona może dalej nasłuchiwać,
+ * a po otwarciu wraca ta sama, już wczytana. Wszystko dzieje się w głównym wątku.
+ */
+@SuppressLint("StaticFieldLeak") // trzyma kontekst aplikacji, a okno tylko od attach do detach
+internal object Page {
+    /** To, co umie tylko widoczne okno. */
+    interface Screen {
+        val activity: Activity
+        fun place(view: WebView)
+        fun address(secure: Boolean, host: String)
+        fun bar(visible: Boolean)
+        fun menu()
+        fun files(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
+        fun record(request: PermissionRequest)
+        fun recordCanceled(request: PermissionRequest)
+        fun say(text: String)
+    }
+
+    private lateinit var app: Context
+    lateinit var store: PackStore private set
+    lateinit var pack: Pack
+    lateinit var notifier: Notifier private set
+    var view: PageView? = null; private set
+    private var screen: Screen? = null
+    var visible = false; private set
+    var kind = ""; private set
+    private val token = UUID.randomUUID().toString() // inny przy każdym uruchomieniu
+    private val handler = Handler(Looper.getMainLooper())
+    private var titles = TitleWatch()
+    private var unread = 0
+    private var answered = 0L
+    private var newsAt = 0L
+    private var goneAt = 0L
+    private var startedAt = 0L
+    private var failures = 0
+    private var wanted: String? = null
+    private val prefs get() = app.getSharedPreferences("mek", Context.MODE_PRIVATE)
+
+    var layout: Boolean
+        get() = prefs.getBoolean("layout", true)
+        set(value) = prefs.edit().putBoolean("layout", value).apply()
+
+    fun note(text: String) = Journal.add(app, (if (visible) "" else "[w tle] ") + text)
+
+    /** Przygotowuje aplikację, a przy [load] także stronę. Bezpieczne do wielokrotnego wołania. */
+    fun ready(context: Context, load: Boolean) {
+        if (!::app.isInitialized) {
+            app = context.applicationContext
+            store = PackStore(app)
+            pack = store.active()
+            notifier = Notifier(app)
+            val engine = WebView.getCurrentWebViewPackage()?.versionName ?: "nieznany"
+            Journal.add(app, "start MEK-a, Android ${android.os.Build.VERSION.RELEASE}, WebView $engine, zalogowanie z poprzedniego razu: ${if (signedIn()) "jest" else "brak"}")
+        }
+        if (load && view == null) open()
+    }
+
+    private fun open() {
+        view?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        val fresh = PageView(app)
+        view = fresh
+        titles = TitleWatch(); unread = 0; kind = ""
+        answered = SystemClock.elapsedRealtime()
+        configure(fresh)
+        val owner = screen
+        if (owner != null) { (fresh.context as MutableContextWrapper).baseContext = owner.activity; owner.place(fresh) }
+        else {
+            // Bez okna strona i tak musi mieć rozmiar telefonu. Na szerokiej Facebook sam otwiera ostatni czat.
+            val m = app.resources.displayMetrics
+            val w = minOf(m.widthPixels, m.heightPixels); val h = maxOf(m.widthPixels, m.heightPixels)
+            fresh.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            fresh.layout(0, 0, w, h)
+        }
+        fresh.loadUrl(Site.START)
+        handler.removeCallbacks(tick); handler.postDelayed(tick, TICK)
+    }
+
+    fun attach(owner: Screen) {
+        screen?.let { detach(it, true) }
+        screen = owner
+        ready(owner.activity, false)
+        val page = view ?: return open()
+        (page.parent as? ViewGroup)?.removeView(page)
+        (page.context as MutableContextWrapper).baseContext = owner.activity
+        owner.place(page)
+        show(page.url)
+        syncBar()
+    }
+
+    /** Okno znika. Strona zostaje, jeśli ma nasłuchiwać. */
+    fun detach(owner: Screen, keep: Boolean) {
+        if (screen !== owner) return
+        screen = null
+        val page = view ?: return
+        (page.parent as? ViewGroup)?.removeView(page)
+        (page.context as MutableContextWrapper).baseContext = app
+        if (!keep) close()
+    }
+
+    fun close() {
+        handler.removeCallbacksAndMessages(null)
+        view?.destroy()
+        view = null
+    }
+
+    fun seen(now: Boolean) {
+        if (now == visible) return
+        if (now) { visible = true; note("wrócił na ekran"); hide(false); openWanted() }
+        else { CookieManager.getInstance().flush(); note("zszedł z ekranu"); visible = false; hide(true) }
+        ListenService.sync()
+    }
+
+    private fun hide(away: Boolean) {
+        // Bez nasłuchu nic nie udajemy: WebView sam mówi stronie, że jest niewidoczna.
+        view?.evaluateJavascript("window.__mekHidden?.(${away && ListenService.enabled(app)})", null)
+    }
+
+    /** Po włączeniu albo wyłączeniu nasłuchu strona musi wczytać się z innym zestawem skryptów. */
+    fun listenChanged() { view?.awake = false; view?.reload() }
+
+    // ---- wczytywanie strony ----
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configure(page: PageView) {
+        CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(page, true) }
+        page.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        page.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = false
+            setSupportZoom(true); builtInZoomControls = true; displayZoomControls = false
+            useWideViewPort = false
+            loadWithOverviewMode = false
+            userAgentString = Site.desktopAgent(WebSettings.getDefaultUserAgent(app))
+        }
+        page.setDownloadListener { _, _, _, _, _ ->
+            note("pobieranie pliku (jeszcze nieobsługiwane)")
+            screen?.say("Pobierania plików jeszcze nie ma")
+        }
+        page.webViewClient = Client()
+        page.webChromeClient = Chrome()
+    }
+
+    private class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(from: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            if (!request.isForMainFrame || Site.isOwn(uri.scheme, uri.host)) return false
+            val window = screen?.takeIf { visible } ?: return true // w tle niczego nie otwieramy
+            if (uri.scheme == "https" || uri.scheme == "http") {
+                note("link otwarty w przeglądarce")
+                runCatching { window.activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            } else {
+                note("strona chciała otworzyć inną aplikację (${uri.scheme.orEmpty().take(20)})")
+                window.say("Strona odsyła do innej aplikacji. Zapisałem to w dzienniku.")
+            }
+            return true
+        }
+
+        override fun onPageStarted(from: WebView, url: String?, favicon: Bitmap?) {
+            if (from !== view) return
+            view?.awake = false
+            startedAt = SystemClock.elapsedRealtime()
+            screen?.bar(true)
+            moved(url)
+            syncBar()
+        }
+
+        override fun onPageCommitVisible(from: WebView, url: String?) { if (from === view) addOns() }
+        override fun onPageFinished(from: WebView, url: String?) {
+            if (from !== view) return
+            addOns()
+            syncBar()
+            if (mayAddOn()) openWanted()
+        }
+
+        // Facebook przechodzi między rozmowami bez ładowania strony od nowa.
+        override fun doUpdateVisitedHistory(from: WebView, url: String?, isReload: Boolean) {
+            if (from !== view) return
+            moved(url)
+            addOns()
+        }
+
+        override fun onReceivedError(from: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (from !== view || !request.isForMainFrame) return
+            note("strona nie wczytała się: błąd ${error.errorCode}")
+            if (!visible && ListenService.enabled(app)) handler.postDelayed({ if (!visible) view?.loadUrl(Site.START) }, minOf(15L, 1L shl failures++.coerceAtMost(4)) * 60_000L)
+        }
+
+        override fun onReceivedHttpError(from: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (request.isForMainFrame) note("Facebook odpowiedział kodem ${response.statusCode}")
+        }
+
+        override fun onRenderProcessGone(from: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (from !== view) return true
+            note("strona padła" + if (detail.didCrash()) " (awaria)" else " (Android zabrał pamięć)")
+            val again = SystemClock.elapsedRealtime() - goneAt < 60_000L && goneAt > 0L
+            goneAt = SystemClock.elapsedRealtime()
+            close()
+            // Druga awaria w ciągu minuty: odczekaj, żeby nie kręcić się w kółko.
+            handler.postDelayed({ if (view == null && (screen != null || ListenService.enabled(app))) open() }, if (again) 60_000L else 300L)
+            return true
+        }
+    }
+
+    private class Chrome : WebChromeClient() {
+        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+            val start = "mek:$token:"
+            if (!message.message().startsWith(start)) return super.onConsoleMessage(message)
+            heard(message.message().removePrefix(start))
+            return true
+        }
+
+        override fun onReceivedTitle(from: WebView, title: String?) {
+            if (from !== view) return
+            titles.changed(title, SystemClock.elapsedRealtime())?.let { note(it) }
+            val count = Site.unread(title)
+            // Zaraz po wczytaniu licznik dopiero się ustala, więc wtedy nic nie znaczy.
+            if (count > unread && !visible && ListenService.enabled(app) && SystemClock.elapsedRealtime() - startedAt > 60_000L) doubleCheck()
+            unread = count
+        }
+
+        override fun onShowFileChooser(from: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) =
+            screen?.files(callback, params) ?: false
+
+        override fun onPermissionRequest(request: PermissionRequest) { screen?.takeIf { visible }?.record(request) ?: request.deny() }
+        override fun onPermissionRequestCanceled(request: PermissionRequest) { screen?.recordCanceled(request) }
+    }
+
+    /** Licznik w tytule urósł. Jeśli skrypt nie rozpoznał od kogo, i tak daj znać, że coś przyszło. */
+    private fun doubleCheck() {
+        val since = SystemClock.elapsedRealtime()
+        handler.postDelayed({
+            if (visible || newsAt >= since - 10_000L) return@postDelayed
+            note("licznik urósł, ale nie rozpoznałem czatu")
+            notifier.unknown()
+        }, 7_000L)
+    }
+
+    private fun moved(url: String?) {
+        show(url)
+        val uri = url?.let(Uri::parse)
+        val next = Site.kind(uri?.host, uri?.path)
+        if (next == kind) return
+        kind = next
+        note("$next (zalogowanie: ${if (signedIn()) "jest" else "brak"})")
+        if (next == "logowanie" || next == "weryfikacja Facebooka") { if (!visible && ListenService.enabled(app)) notifier.signIn() } else if (signedIn()) { failures = 0; notifier.signedIn() }
+        ListenService.sync()
+    }
+
+    private fun show(url: String?) {
+        val uri = url?.let(Uri::parse)
+        screen?.address(uri?.scheme == "https", uri?.host.orEmpty())
+    }
+
+    /** Sprawdza tylko, czy ciasteczko zalogowania istnieje. Jego treść nigdzie nie trafia. */
+    fun signedIn() = CookieManager.getInstance().getCookie("https://www.facebook.com").orEmpty()
+        .split(';').any { it.trim().startsWith("c_user=") }
+
+    // ---- dodatki ----
+
+    fun mayAddOn(): Boolean {
+        val uri = view?.url?.let(Uri::parse) ?: return false
+        return Site.mayAddOn(uri.scheme, uri.host, uri.port, uri.path, signedIn())
+    }
+
+    /** Skrypty same pilnują, żeby nie uruchomić się dwa razy. Adres sprawdza MEK i jeszcze raz sama strona. */
+    private fun addOns() {
+        val page = view ?: return
+        if (!mayAddOn()) return
+        val listen = ListenService.enabled(app)
+        for (script in pack.scripts) {
+            if (script.whenRun == "messages" && layout || script.whenRun == "listen" && listen) page.evaluateJavascript(guarded(script.code), null)
+        }
+        if (listen) page.evaluateJavascript("window.__mekHidden?.(${!visible}) === true") { if (page === view) page.awake = it == "true" }
+    }
+
+    private fun guarded(code: String) = "(() => { if (location.origin !== 'https://www.facebook.com' || !/^\\/messages(\\/|$)/.test(location.pathname)) return;\n" +
+        code.replace("__MEK_TOKEN__", token).replace("__MEK_SINCE__", since().toString()) + "\n})()"
+
+    /** Od kiedy szukać zaległych wiadomości. Gdy okno jest otwarte, nie ma czego nadrabiać. */
+    private fun since(): Long {
+        val last = prefs.getLong("beat", 0L)
+        return if (visible || last <= 0L || System.currentTimeMillis() - last !in 0..12 * 3_600_000L) 0L else last
+    }
+
+    private val barCheck = Runnable {
+        val page = view
+        if (page == null || !mayAddOn()) screen?.bar(true)
+        else page.evaluateJavascript("window.__mekLayout?.status().said") { screen?.bar(it != "\"ready\"") }
+    }
+
+    /** Zdarzenia wczytywania i wiadomości ze strony nie mają stałej kolejności, więc na koniec pytamy o stan wprost. */
+    private fun syncBar() { handler.removeCallbacks(barCheck); handler.postDelayed(barCheck, 1200L) }
+
+    /** Jedyne, co dodatek może powiedzieć aplikacji. */
+    private fun heard(message: String) {
+        val word = message.substringBefore(' ')
+        when (word) {
+            "menu" -> if (mayAddOn()) screen?.menu()
+            "ready" -> if (mayAddOn()) screen?.bar(false)
+            "off", "nomenu", "error", "undone-list", "undone-chat" -> {
+                screen?.bar(true)
+                if (word != "off") note("układ: " + when (word) {
+                    "nomenu" -> "brak miejsca na przycisk menu"
+                    "error" -> "błąd, wyłączony na tym ekranie"
+                    "undone-list" -> "wycofany na liście"
+                    else -> "wycofany w czacie"
+                })
+            }
+            "news", "read" -> {
+                val data = runCatching { JSONObject(message.substringAfter(' ')) }.getOrNull() ?: return
+                if (!mayAddOn() || !ListenService.enabled(app)) return
+                if (word == "read") return notifier.read(data.optString("id"))
+                newsAt = SystemClock.elapsedRealtime()
+                if (visible) return // właśnie patrzysz na rozmowy
+                if (notifier.news(data)) note("powiadomienie o nowej wiadomości")
+            }
+        }
+    }
+
+    // ---- nasłuch ----
+
+    /** Co 15 s sprawdza, czy strona żyje. Przerwy trafiają do dziennika, a milcząca strona jest wymieniana. */
+    private val tick = object : Runnable {
+        override fun run() {
+            val page = view ?: return
+            handler.postDelayed(this, TICK)
+            if (visible || !ListenService.enabled(app)) { answered = SystemClock.elapsedRealtime(); return }
+            val silent = SystemClock.elapsedRealtime() - answered
+            if (silent > SILENT) { note("strona nie odpowiada od ${silent / 60_000L} min, wczytuję od nowa"); return open() }
+            page.evaluateJavascript("window.__mekNews ? window.__mekNews.scan() : 1") {
+                if (page !== view || it.isNullOrEmpty() || it == "null") return@evaluateJavascript
+                val now = SystemClock.elapsedRealtime()
+                if (now - answered > 90_000L) note("przerwa ${(now - answered) / 60_000L} min: Android uśpił MEK-a")
+                answered = now
+                if ((it.toDoubleOrNull() ?: 0.0) > 1e12 && System.currentTimeMillis() - prefs.getLong("beat", 0L) > 45_000L)
+                    prefs.edit().putLong("beat", System.currentTimeMillis()).apply()
+            }
+        }
+    }
+
+    fun status(): String = when {
+        view == null -> "Łączenie"
+        kind == "logowanie" || kind == "weryfikacja Facebooka" -> "Zaloguj się w MEK-u, żeby dostawać powiadomienia"
+        else -> "Nasłuchuje nowych wiadomości"
+    }
+
+    /** Czat z powiadomienia. Tylko sprawdzony adres z identyfikatorem, nigdy nazwa. */
+    fun openChat(path: String) { if (Site.isChat(path)) { wanted = path; openWanted() } }
+
+    private fun openWanted() {
+        val path = wanted ?: return
+        val page = view ?: return
+        if (!visible || !mayAddOn()) return
+        wanted = null
+        page.evaluateJavascript("window.__mekNews?.open(${JSONObject.quote(path)}) === true") {
+            if (it != "true") return@evaluateJavascript page.loadUrl("https://www.facebook.com$path")
+            handler.postDelayed({
+                if (page === view && visible && !Site.sameChat(page.url?.let(Uri::parse)?.path, path)) page.loadUrl("https://www.facebook.com$path")
+            }, 2500L)
+        }
+    }
+
+    private const val TICK = 15_000L
+    private const val SILENT = 4 * 60_000L
+}

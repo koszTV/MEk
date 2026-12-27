@@ -44,3 +44,8 @@ export const chat2 = nav2('style="position:absolute;height:0;width:300px"') + `<
   <div role="region" class="write"><div role="button" class="ic" aria-label="Załącz plik"></div><div role="textbox" contenteditable="true" aria-label="Napisz do ${people[0]}"></div><div role="button" class="ic" aria-label="Wyślij"></div></div></div></div></div>`;
 export const page2 = (body, extra = "") => `<!doctype html><meta name=viewport content="width=device-width"><title>Messenger</title><style>:root{--header-height:56px}${css2}${extra}</style><body><div><div><div><div class="z"><div class="z"><div class="z col">
   ${bar2}<div class="col" style="position:relative;height:${H}"><h1 class="sr">Facebook</h1><div class="z col p8"><div class="z"><div class="z row" id="app">${body}</div></div></div></div></div></div></div></div></div></div><div role="alert" class="sr"></div>`;
+
+/** Wiersz rozmowy do testów powiadomień: nazwa, treść i czas osobno, jak na nagraniu z telefonu. */
+export const row = c => `<a role="link" href="/messages/${c.plain ? "" : "e2ee/"}t/${c.id}/" style="display:flex;gap:8px"><svg width="48" height="48" style="flex:none"><image href="${c.face || "https://scontent-waw2-1.xx.fbcdn.net/v/a.jpg"}"></image></svg>
+  <div style="flex:1;min-width:0">${c.unread ? '<span class="sr">Nieprzeczytana wiadomość:</span>' : ""}<div><span style="font-weight:600">${c.name}</span></div><div style="font-size:13px;line-height:18px"><span style="font-weight:${c.unread ? 600 : 400}">${c.text}</span><span aria-hidden="true"> · </span><abbr>${c.age}</abbr>${c.hint ? `<span> · ${c.hint}</span>` : ""}</div></div></a>`;
+export const rows = list => list.map(row).join("");

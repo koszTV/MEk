@@ -35,6 +35,19 @@ class SiteTest {
         assertFalse(ok("www.facebook.com", "/messages", port = 8443))
     }
 
+    @Test fun chatsAreKnownByIdentifier() {
+        assertTrue(Site.isChat("/messages/t/123/")); assertTrue(Site.isChat("/messages/e2ee/t/123"))
+        for (bad in listOf("/messages/", "/messages/t/", "/messages/t/abc", "/messages/t/1/../../x", "//evil.pl/messages/t/1", "/messages/t/1?x=1", "https://www.facebook.com/messages/t/1", null)) assertFalse("$bad", Site.isChat(bad))
+        assertTrue(Site.sameChat("/messages/t/123/", "/messages/e2ee/t/123"))
+        assertFalse(Site.sameChat("/messages/t/123/", "/messages/t/1234/"))
+        assertFalse(Site.sameChat(null, null))
+    }
+
+    @Test fun picturesOnlyFromFacebookServers() {
+        assertTrue(Notifier.mayLoad("https://scontent-waw2-1.xx.fbcdn.net/v/t1.jpg?x=1"))
+        for (bad in listOf("", "http://scontent.fbcdn.net/a", "https://fbcdn.net.evil.pl/a.jpg", "https://evil.pl/fbcdn.net", "https://a@scontent.fbcdn.net/a", "https://scontent.fbcdn.net:8443/a")) assertFalse(bad, Notifier.mayLoad(bad))
+    }
+
     @Test fun kindsOfPages() {
         val www = "www.facebook.com"
         assertEquals("logowanie", Site.kind(www, "/login/"))

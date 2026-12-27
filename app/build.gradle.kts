@@ -11,15 +11,17 @@ android {
         applicationId = "com.mek.app" // nigdy nie zmieniaj: aktualizacje przestałyby się instalować
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Skrypty z tej wersji są w każdym APK: na start bez internetu i jako powrót po nieudanej aktualizacji.
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("skrypty"))
+
     buildTypes {
         release { isMinifyEnabled = false }
-        // Próba z punktu 4 ściągi. Osobny identyfikator i jednorazowy klucz z maszyny budującej,
-        // więc nie zajmuje nazwy ani klucza prawdziwego MEK-a. Nie jest wersją „debug”.
+        // Ten sam kod dla emulatora, z osobnym identyfikatorem i jednorazowym kluczem.
         create("proba") {
             initWith(getByName("release"))
             applicationIdSuffix = ".proba"
@@ -28,7 +30,7 @@ android {
             matchingFallbacks += "release"
         }
     }
-    testBuildType = "proba" // emulator sprawdza dokładnie ten sam APK, który trafia na telefon
+    testBuildType = "proba"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -39,6 +41,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // prawdziwy; w testach jednostkowych Android daje tylko atrapy
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

@@ -1,13 +1,17 @@
 # MEK
 
-Nieoficjalna aplikacja na Androida, która otwiera stronę wiadomości Facebooka (`facebook.com/messages`) w oknie WebView. Nie jest powiązana z firmą Meta.
+Nieoficjalna aplikacja na Androida, która otwiera stronę wiadomości Facebooka (`facebook.com/messages`) w oknie WebView i dopasowuje ją do telefonu. Nie jest powiązana z firmą Meta.
 
-**Stan: mała próba.** Sama strona, bez dodatków. Ma pokazać, czy w WebView działa logowanie, czaty (także szyfrowane), wysyłanie, sygnał o nowej wiadomości w tle oraz mikrofon i kamera.
+- **Dodatki** (`skrypty/`) działają tylko na `/messages` po zalogowaniu. Nie działają na logowaniu ani weryfikacji i wyłączają się, gdy na ekranie jest pole hasła.
+- **Układ** (`layout.js`) zmienia tylko wygląd. Jeśli po zmianie widać mniej niż przed nią, sam się wycofuje.
+- **Raport układu** opisuje budowę strony bez nazwisk, treści i numerów rozmów. Zostaje na telefonie, dopóki go nie skopiujesz.
+- **Aktualizacja dodatków** to jedna paczka podpisana kluczem APK. Instaluje się dopiero po zgodzie w menu.
+- MEK prosi o wersję strony „na komputer”, jak Chrome po zaznaczeniu tej opcji. Nie obchodzi blokad ani weryfikacji.
 
-- Próba ma identyfikator `com.mek.app.proba` i jednorazowy klucz. Prawdziwy MEK dostanie `com.mek.app` i własny stały klucz.
-- MEK nie wstrzykuje do strony żadnego skryptu i nie daje jej mostu do telefonu.
-- Domyślnie prosi o wersję strony „na komputer”, tak jak Chrome po zaznaczeniu tej opcji. Nie udaje innej przeglądarki ani innego systemu na żadne inne sposoby.
-- Dziennik próby zostaje na telefonie. Nie ma w nim nazwisk, treści, adresów rozmów ani haseł.
-- Gdy Facebook zablokuje logowanie albo poprosi o weryfikację, MEK tego nie obchodzi.
+## Klucz (raz, na Windowsie)
 
-Budowanie i testy na emulatorach Androida 14, 15 i 16 robi `.github/workflows/build.yml` przy każdej zmianie na gałęzi `feature/**`.
+`scripts/klucz.ps1` tworzy klucz w folderze `mek-klucz` w katalogu użytkownika i pomaga wkleić go jako sekret `MEK_SIGNING_BUNDLE`. Identyfikator `com.mek.app` i klucz nigdy się nie zmieniają.
+
+## Wydawanie
+
+Każda zmiana na `feature/mek` przechodzi testy skryptów, kodu i emulatorów Androida 14, 15 i 16 (raporty: gałąź `mek-wyniki`). Wydanie następuje tylko wtedy, gdy opis zmiany zawiera `[wydaj apk]` (gałąź `mek-apk`) albo `[wydaj dodatki]` (gałąź `mek-packs`).

@@ -23,6 +23,18 @@ class SiteTest {
         assertFalse(Site.mayRecord("https", null, -1))
     }
 
+    @Test fun addOnsRunOnlyInMessagesAfterSigningIn() {
+        fun ok(host: String?, path: String?, signedIn: Boolean = true, scheme: String = "https", port: Int = -1) = Site.mayAddOn(scheme, host, port, path, signedIn)
+        assertTrue(ok("www.facebook.com", "/messages"))
+        assertTrue(ok("www.facebook.com", "/messages/e2ee/t/1/"))
+        assertFalse(ok("www.facebook.com", "/messages", signedIn = false))
+        for (path in listOf("/login/", "/login.php", "/checkpoint/1", "/two_step_verification/", "/", "/messagesx", null)) assertFalse("$path", ok("www.facebook.com", path))
+        assertFalse(ok("m.facebook.com", "/messages"))
+        assertFalse(ok("www.facebook.com.evil.pl", "/messages"))
+        assertFalse(ok("www.facebook.com", "/messages", scheme = "http"))
+        assertFalse(ok("www.facebook.com", "/messages", port = 8443))
+    }
+
     @Test fun kindsOfPages() {
         val www = "www.facebook.com"
         assertEquals("logowanie", Site.kind(www, "/login/"))

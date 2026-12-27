@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,12 +17,17 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Prawdziwy WebView na emulatorze. Skrypty wstrzykuje tylko test, nigdy sama aplikacja. */
 @RunWith(AndroidJUnit4::class)
-class TrialTest {
+class PhoneTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext
     private lateinit var activity: MainActivity
@@ -53,6 +59,89 @@ class TrialTest {
         until(30, "strona testowa") { js("document.body && !!document.getElementById('mek')") == "true" }
     }
 
+    private fun barState(): Int {
+        val bar = MainActivity::class.java.getDeclaredField("bar").apply { isAccessible = true }.get(activity) as View
+        var state = 0; instrumentation.runOnMainSync { state = bar.visibility }; return state
+    }
+    private fun cookie(value: String) {
+        val latch = CountDownLatch(1)
+        instrumentation.runOnMainSync { CookieManager.getInstance().setCookie("https://www.facebook.com", value) { latch.countDown() } }
+        assertTrue(latch.await(10, TimeUnit.SECONDS))
+    }
+    private fun show(file: String, address: String) {
+        val html = instrumentation.context.assets.open(file).bufferedReader().use { it.readText() }
+        instrumentation.runOnMainSync { page.stopLoading(); page.loadDataWithBaseURL(address, html, "text/html", "utf-8", address) }
+        until(30, file) { js("location.href === '$address' && !!document.getElementById('app')") == "true" }
+    }
+
+    /** Układ w prawdziwej aplikacji i WebView, na udawanej stronie rozmów. */
+    @Test fun layoutOnThePhone() {
+        cookie("c_user=0; Domain=.facebook.com; Path=/; Secure; Max-Age=86400")
+        open()
+        show("lista.html", "https://www.facebook.com/messages/")
+        until(20, "układ listy") { js("window.__mekLayout?.status().said") == "\"ready\"" && barState() == View.GONE }
+        SystemClock.sleep(800L); picture("lista")
+        assertEquals("true", js("document.querySelector('.card').getBoundingClientRect().width === innerWidth"))
+        val at = js("(() => { const r = document.getElementById('mek-menu').getBoundingClientRect(); return (r.left + r.width / 2) * devicePixelRatio + ' ' + (r.top + r.height / 2) * devicePixelRatio })()")!!.trim('"').split(' ').map { it.toFloat().toInt() }
+        val corner = IntArray(2); instrumentation.runOnMainSync { page.getLocationOnScreen(corner) }
+        shell("input tap ${corner[0] + at[0]} ${corner[1] + at[1]}")
+        until(15, "menu") { var focus = true; instrumentation.runOnMainSync { focus = activity.hasWindowFocus() }; !focus }
+        SystemClock.sleep(800L); picture("menu")
+        shell("input keyevent KEYCODE_BACK")
+
+        show("czat.html", "https://www.facebook.com/messages/e2ee/t/100000/")
+        until(20, "układ czatu") { js("window.__mekLayout?.status().state") == "\"chat\"" && barState() == View.GONE }
+        tapPage(0.97f)
+        until(30, "klawiatura w czacie") { js("innerHeight")!!.toInt() < 600 }
+        shell("input text proba")
+        until(20, "tekst w czacie") { js("document.querySelector('[role=textbox]').innerText.trim()") == "\"proba\"" }
+        SystemClock.sleep(800L); picture("czat")
+        assertEquals("true", js("document.querySelector('[role=textbox]').getBoundingClientRect().bottom <= innerHeight"))
+        log("układ: " + js("JSON.stringify(window.__mekLayout.status())"))
+
+        // Bez zalogowania ten sam adres nie dostaje dodatków, a pasek z adresem wraca.
+        cookie("c_user=; Domain=.facebook.com; Path=/; Secure; Max-Age=0")
+        show("lista.html", "https://www.facebook.com/messages/")
+        SystemClock.sleep(2500L)
+        assertEquals("\"undefined\"", js("typeof window.__mekLayout"))
+        assertEquals(View.VISIBLE, barState())
+        instrumentation.runOnMainSync { activity.finish() }
+    }
+
+    /** Aktualizacja skryptów: pobranie, zgoda, zapis, powrót. Serwer i klucz podstawia test. */
+    @Test fun signedScriptUpdate() {
+        val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val apk = app.packageManager.getPackageInfo(app.packageName, 0).longVersionCode
+        fun envelope(serial: Long, forApk: Long, code: String): ByteArray {
+            val item = JSONObject().put("file", "layout.js").put("name", "Układ").put("version", "9").put("when", "messages").put("changes", "test").put("code", code)
+            val data = JSONObject().put("format", 1).put("serial", serial).put("apk", forApk).put("minApk", forApk).put("scripts", JSONArray().put(item)).toString().toByteArray()
+            val sig = Signature.getInstance("SHA256withRSA").run { initSign(keys.private); update(Pack.PURPOSE.toByteArray()); update(data); sign() }
+            val b = Base64.getEncoder()
+            return JSONObject().put("data", b.encodeToString(data)).put("sig", b.encodeToString(sig)).toString().toByteArray()
+        }
+        var served: ByteArray? = null
+        val store = PackStore(app, listOf(keys.public)) { served }
+        store.restore()
+        assertEquals(listOf("layout.js", "raport.js"), store.active().scripts.map { it.file })
+        assertNull("brak paczki na serwerze", store.check())
+        served = envelope(10, apk, "/* nowy */")
+        val found = store.check()!!
+        assertEquals("samo sprawdzenie nic nie zmienia", store.bundled.scripts[0].code, store.active().scripts[0].code)
+        store.install(found.second)
+        assertEquals("/* nowy */", store.active().scripts[0].code)
+        served = envelope(9, apk, "/* starszy */"); assertNull(store.check())
+        served = envelope(11, apk - 1, "/* dla starego */"); assertNull(store.check())
+        served = envelope(11, apk + 1, "/* dla nowszego */")
+        assertTrue(runCatching { store.check() }.isFailure)
+        // Paczka podpisana innym kluczem nie wejdzie ani z serwera, ani z dysku.
+        val stranger = PackStore(app) { found.second }
+        assertTrue(runCatching { stranger.check() }.isFailure)
+        assertTrue(runCatching { stranger.install(found.second) }.isFailure)
+        assertEquals(store.bundled.scripts[0].code, stranger.active().scripts[0].code)
+        store.restore()
+        assertEquals(store.bundled.scripts[0].code, store.active().scripts[0].code)
+    }
+
     private fun tapPage(height: Float) {
         val at = IntArray(2)
         SystemClock.sleep(1000L)
@@ -63,19 +152,15 @@ class TrialTest {
     /** Raport z prawdziwego Facebooka. Bez konta widać tylko, czy strona w ogóle odpowiada. */
     @Test fun realSite() {
         shell("rm -f /data/local/tmp/mek-*.png")
-        for ((desktop, wide) in listOf(true to false, true to true, false to false)) {
-            app.getSharedPreferences("mek_trial", 0).edit().putBoolean("desktop", desktop).putBoolean("wide", wide).commit()
-            open()
-            val name = (if (desktop) "komputer" else "telefon") + (if (wide) "-cala-strona" else "")
-            val end = SystemClock.elapsedRealtime() + 60_000L
-            while (SystemClock.elapsedRealtime() < end && js("document.readyState === 'complete' && document.body.innerText.length > 40") != "true") SystemClock.sleep(500L)
-            SystemClock.sleep(6000L)
-            log("$name: " + js("JSON.stringify({host: location.host, path: location.pathname, tytul: document.title, szerokosc: innerWidth, tresc: document.documentElement.scrollWidth, login: !!document.querySelector('[name=email]'), haslo: !!document.querySelector('[type=password]'), agent: navigator.userAgent, tekst: document.body.innerText.slice(0, 300)})"))
-            picture(name)
-            instrumentation.runOnMainSync { activity.finish() }
-            SystemClock.sleep(1500L)
-        }
-        app.getSharedPreferences("mek_trial", 0).edit().clear().commit()
+        open()
+        val end = SystemClock.elapsedRealtime() + 60_000L
+        while (SystemClock.elapsedRealtime() < end && js("document.readyState === 'complete' && document.body.innerText.length > 40") != "true") SystemClock.sleep(500L)
+        SystemClock.sleep(6000L)
+        log("facebook: " + js("JSON.stringify({host: location.host, path: location.pathname, szerokosc: innerWidth, haslo: !!document.querySelector('[type=password]')})"))
+        picture("logowanie")
+        assertEquals("dodatki na stronie logowania", "\"undefined\"", js("typeof window.__mekLayout"))
+        assertEquals(View.VISIBLE, barState())
+        instrumentation.runOnMainSync { activity.finish() }
         Journal.read(app).forEach { log("dziennik: $it") }
         assertTrue(journal("start MEK-a"))
     }
@@ -158,13 +243,11 @@ class TrialTest {
         instrumentation.runOnMainSync { activity.finish() }
     }
 
-    @Test fun menuAndJournal() {
+    @Test fun menuOpens() {
         open()
         fake("<p id=mek>test</p>")
         fun call(name: String) = instrumentation.runOnMainSync { MainActivity::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(activity) }
-        call("showMenu"); SystemClock.sleep(1500L); picture("menu")
-        shell("input keyevent KEYCODE_BACK"); SystemClock.sleep(800L)
-        call("showJournal"); SystemClock.sleep(1500L); picture("dziennik")
+        call("showMenu"); SystemClock.sleep(1500L); picture("menu2")
         shell("input keyevent KEYCODE_BACK"); SystemClock.sleep(800L)
         instrumentation.runOnMainSync { activity.finish() }
     }

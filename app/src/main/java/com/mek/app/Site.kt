@@ -34,6 +34,11 @@ internal object Site {
         }
     }
 
+    /** Dodatki działają tylko na stronie rozmów i tylko po zalogowaniu. */
+    fun mayAddOn(scheme: String?, host: String?, port: Int, path: String?, signedIn: Boolean): Boolean =
+        signedIn && scheme.equals("https", true) && (port == -1 || port == 443) && host.equals("www.facebook.com", true) &&
+            (path == "/messages" || path.orEmpty().startsWith("/messages/"))
+
     /** Licznik nieprzeczytanych z tytułu, np. „(2) Messenger” → 2. Brak licznika → 0. */
     fun unread(title: String?): Int =
         Regex("^\\s*\\((\\d{1,4})\\+?\\)").find(title.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0

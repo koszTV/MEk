@@ -2,7 +2,7 @@ name: MEK
 
 on:
   push:
-    branches: [ 'feature/**' ]
+    branches: [ feature/mek ]
   workflow_dispatch:
 
 permissions:
@@ -13,8 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Bez żadnych sekretów. APK próby podpisuje jednorazowy klucz tej maszyny.
+  # Skrypt klucza musi działać w zwykłym PowerShellu z Windows. Klucz z tego zadania jest jednorazowy.
+  windows-key:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - shell: powershell
+        run: |
+          & scripts\klucz.ps1 -Folder "$env:RUNNER_TEMP\klucz" -BezOkien
+          $first = Get-Content "$env:RUNNER_TEMP\klucz\odcisk.txt"
+          & scripts\klucz.ps1 -Folder "$env:RUNNER_TEMP\klucz" -BezOkien
+          if ((Get-Content "$env:RUNNER_TEMP\klucz\odcisk.txt") -ne $first) { throw 'Drugie uruchomienie zmienilo klucz' }
+          if (@(Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -like '*MEK Android*').Count) { throw 'Klucz zostal w magazynie Windows' }
+      - uses: actions/upload-artifact@v4
+        with: { name: jednorazowy-klucz-testowy, path: '${{ runner.temp }}/klucz', retention-days: 1 }
+
   build:
+    needs: windows-key
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,27 +39,30 @@ jobs:
         with: { java-version: '17', distribution: temurin }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - name: Testy kodu i APK
-        run: gradle testProbaUnitTest assembleProba assembleProbaAndroidTest --stacktrace
-      - name: Podpis i zawartość APK
+      - uses: actions/download-artifact@v4
+        with: { name: jednorazowy-klucz-testowy, path: /tmp/klucz }
+      - name: Testy skryptów
         run: |
+          npm install --no-save --silent playwright@1.56.1
+          npx playwright install --with-deps chromium > /dev/null
+          node testy/uklad.mjs
+          node testy/strony.mjs app/src/androidTest/assets
+      - name: Testy kodu i APK
+        run: |
+          mkdir -p /tmp/wzor && bash scripts/test-podpisu.sh /tmp/klucz - /tmp/wzor
+          MEK_FIXTURE=/tmp/wzor gradle testProbaUnitTest assembleRelease assembleProba assembleProbaAndroidTest --stacktrace
+          grep -L 'skipped="0"' app/build/test-results/testProbaUnitTest/*.xml | (! grep .)
+      - name: Podpisywanie jednorazowym kluczem
+        run: |
+          mkdir -p dist && bash scripts/test-podpisu.sh /tmp/klucz app/build/outputs/apk/release/app-release-unsigned.apk dist
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          apk=app/build/outputs/apk/proba/app-proba.apk
-          "$tools/apksigner" verify --print-certs "$apk"
-          "$tools/aapt2" dump badging "$apk" | grep -E "^package|application-label:|uses-permission|debuggable" | tee badging.txt
-          grep -q "name='com.mek.app.proba'" badging.txt
+          "$tools/aapt2" dump badging dist/MEK-test.apk > badging.txt
+          grep -E "^package|application-label:" badging.txt
+          grep -q "name='com.mek.app'" badging.txt
           ! grep -q debuggable badging.txt
-          sha256sum "$apk"
+          cp -r dist app/build/outputs/apk/
       - uses: actions/upload-artifact@v4
-        with:
-          name: MEK-proba-apk
-          path: app/build/outputs/apk/proba/app-proba.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: test-apk
-          path: app/build/outputs/apk
-          retention-days: 3
+        with: { name: apk, path: app/build/outputs/apk, retention-days: 3 }
 
   phone:
     needs: build
@@ -57,9 +76,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
-        with:
-          name: test-apk
-          path: app/build/outputs/apk
+        with: { name: apk, path: app/build/outputs/apk }
+      - run: mv app/build/outputs/apk/dist dist
       - name: Włącz przyspieszenie emulatora
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -78,11 +96,46 @@ jobs:
           script: bash scripts/phone-test.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: results-${{ matrix.api }}
-          path: results
+        with: { name: 'results-${{ matrix.api }}', path: results }
 
-  # APK próby i raporty z emulatorów na osobnej gałęzi, którą zapisuje tylko automat.
+  # Prawdziwy klucz widzi tylko to zadanie, po wszystkich testach i tylko na wyraźne „[wydaj apk]” albo „[wydaj dodatki]”.
+  release:
+    needs: [build, phone]
+    if: contains(github.event.head_commit.message, '[wydaj ')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      WHAT: ${{ contains(github.event.head_commit.message, '[wydaj apk]') && 'apk' || 'dodatki' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { java-version: '17', distribution: temurin }
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: /tmp/apk }
+      - name: Podpisz stałym kluczem
+        env:
+          MEK_SIGNING_BUNDLE: ${{ secrets.MEK_SIGNING_BUNDLE }}
+        run: |
+          mkdir -p /tmp/out
+          if [ "$WHAT" = apk ]; then
+            bash scripts/podpisz.sh apk /tmp/apk/release/app-release-unsigned.apk /tmp/out/MEK.apk | tee /tmp/out/podpis.txt
+            (cd /tmp/out && sha256sum MEK.apk > SHA256.txt)
+          else
+            test -f klucz.sha256 # najpierw musi być wydany APK z tym kluczem
+            bash scripts/podpisz.sh paczka /tmp/out/pack.json
+          fi
+      - name: Opublikuj
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=$([ "$WHAT" = apk ] && echo mek-apk || echo mek-packs)
+          cd /tmp/out && git init -q . && git checkout -q --orphan "$branch"
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "Wydanie z ${GITHUB_SHA::12}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:$branch"
+
   results:
     needs: [build, phone]
     if: always() && needs.build.result == 'success'
@@ -91,16 +144,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: /tmp/all }
+        with: { path: /tmp/all, pattern: 'results-*' }
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git init -q /tmp/branch && cd /tmp/branch
+          cd /tmp/all && git init -q . && git checkout -q --orphan mek-wyniki
           git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -q --orphan proba-wyniki
-          cp /tmp/all/MEK-proba-apk/app-proba.apk MEK-proba.apk
-          for d in /tmp/all/results-*; do cp -r "$d" .; done
-          sha256sum MEK-proba.apk > SHA256.txt
-          printf '%s\n' "Wyniki automatu dla zmiany ${GITHUB_SHA}." > README.md
+          printf '%s\n' "Raporty z emulatorów dla zmiany ${GITHUB_SHA}." > README.md
           git add -A && git commit -q -m "Wyniki dla ${GITHUB_SHA::12}"
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:proba-wyniki
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:mek-wyniki

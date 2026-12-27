@@ -14,8 +14,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -30,16 +32,23 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import java.util.UUID
+import kotlin.concurrent.thread
 
 /**
- * Mała próba: sama strona w oknie WebView. MEK nie wstrzykuje do niej żadnego skryptu
- * i nie daje jej żadnego mostu do telefonu.
+ * Strona wiadomości Facebooka w oknie WebView. Dodatki trafiają tylko na /messages po zalogowaniu.
+ * Strona nie dostaje żadnego mostu do telefonu: dodatek może tylko poprosić o otwarcie menu.
  */
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var address: TextView
+    private lateinit var bar: LinearLayout
     private lateinit var webView: WebView
-    private val prefs by lazy { getSharedPreferences("mek_trial", MODE_PRIVATE) }
+    private lateinit var store: PackStore
+    private lateinit var pack: Pack
+    private var token = "" // inny dla każdego wczytania strony
+    private val prefs by lazy { getSharedPreferences("mek", MODE_PRIVATE) }
     private val titles = TitleWatch()
     private var inBackground = false
     private var lastKind = ""
@@ -54,10 +63,10 @@ class MainActivity : Activity() {
             setTextColor(0xFFC9CEDA.toInt()); setSingleLine()
         }
         val menu = TextView(this).apply {
-            text = "MENU PRÓBY"; textSize = 13f; gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
+            text = "MENU MEK"; textSize = 13f; gravity = Gravity.CENTER; setPadding(dp(14), 0, dp(14), 0)
             setTextColor(getColor(R.color.mek_accent)); setOnClickListener { showMenu() }
         }
-        val bar = LinearLayout(this).apply {
+        bar = LinearLayout(this).apply {
             addView(address, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             addView(menu, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
         }
@@ -67,6 +76,8 @@ class MainActivity : Activity() {
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)))
         }
         setContentView(root)
+        store = PackStore(this)
+        pack = store.active()
         val engine = WebView.getCurrentWebViewPackage()?.versionName ?: "nieznany"
         note("start MEK-a, Android ${Build.VERSION.RELEASE}, WebView $engine, zalogowanie z poprzedniego razu: ${if (signedIn()) "jest" else "brak"}")
         openPage()
@@ -90,13 +101,13 @@ class MainActivity : Activity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false // dźwięk nowej wiadomości też jest sygnałem
             setSupportZoom(true); builtInZoomControls = true; displayZoomControls = false
-            useWideViewPort = wide
-            loadWithOverviewMode = wide
-            userAgentString = if (desktop) Site.desktopAgent(WebSettings.getDefaultUserAgent(this@MainActivity)) else null
+            useWideViewPort = false
+            loadWithOverviewMode = false
+            userAgentString = Site.desktopAgent(WebSettings.getDefaultUserAgent(this@MainActivity))
         }
         view.setDownloadListener { _, _, _, _, _ ->
-            note("pobieranie pliku (próba tego nie obsługuje)")
-            toast("Pobieranie plików będzie dopiero w pełnym MEK-u")
+            note("pobieranie pliku (jeszcze nieobsługiwane)")
+            toast("Pobierania plików jeszcze nie ma")
         }
         view.webViewClient = Client()
         view.webChromeClient = Chrome()
@@ -116,10 +127,20 @@ class MainActivity : Activity() {
             return true
         }
 
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = moved(url)
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            token = UUID.randomUUID().toString()
+            bar.visibility = View.VISIBLE
+            moved(url)
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String?) = addOns()
+        override fun onPageFinished(view: WebView, url: String?) = addOns()
 
         // Facebook przechodzi między rozmowami bez ładowania strony od nowa.
-        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) = moved(url)
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            moved(url)
+            addOns()
+        }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) note("strona nie wczytała się: błąd ${error.errorCode}")
@@ -137,6 +158,13 @@ class MainActivity : Activity() {
     }
 
     private inner class Chrome : WebChromeClient() {
+        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+            val start = "mek:$token:"
+            if (token.isEmpty() || !message.message().startsWith(start)) return super.onConsoleMessage(message)
+            heard(message.message().removePrefix(start))
+            return true
+        }
+
         override fun onReceivedTitle(view: WebView, title: String?) {
             titles.changed(title, SystemClock.elapsedRealtime())?.let { note(it) }
         }
@@ -177,6 +205,37 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun mayAddOn(): Boolean {
+        val uri = webView.url?.let(Uri::parse) ?: return false
+        return Site.mayAddOn(uri.scheme, uri.host, uri.port, uri.path, signedIn())
+    }
+
+    /** Skrypty same pilnują, żeby nie uruchomić się dwa razy. Adres sprawdza MEK i jeszcze raz sama strona. */
+    private fun addOns() {
+        if (!layout || !mayAddOn()) return
+        for (script in pack.find("messages")) webView.evaluateJavascript(guarded(script.code), null)
+    }
+
+    private fun guarded(code: String) = "(() => { if (location.origin !== 'https://www.facebook.com' || !/^\\/messages(\\/|$)/.test(location.pathname)) return;\n" +
+        code.replace("__MEK_TOKEN__", token) + "\n})()"
+
+    /** Jedyne, co dodatek może powiedzieć aplikacji. */
+    private fun heard(word: String) {
+        when (word) {
+            "menu" -> if (mayAddOn()) showMenu()
+            "ready" -> if (mayAddOn()) bar.visibility = View.GONE
+            "off", "nomenu", "error", "undone-list", "undone-chat" -> {
+                bar.visibility = View.VISIBLE
+                if (word != "off") note("układ: " + when (word) {
+                    "nomenu" -> "brak miejsca na przycisk menu"
+                    "error" -> "błąd, wyłączony na tym ekranie"
+                    "undone-list" -> "wycofany na liście"
+                    else -> "wycofany w czacie"
+                })
+            }
+        }
+    }
+
     private fun needed(request: PermissionRequest) = request.resources.mapNotNull {
         when (it) {
             PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
@@ -209,7 +268,7 @@ class MainActivity : Activity() {
         recording = null
     }
 
-    @Deprecated("Wystarcza dla próby")
+    @Deprecated("Bez biblioteki AndroidX")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         if (code != PICK) return
         val clip = data?.clipData
@@ -236,28 +295,23 @@ class MainActivity : Activity() {
     private fun signedIn() = CookieManager.getInstance().getCookie("https://www.facebook.com").orEmpty()
         .split(';').any { it.trim().startsWith("c_user=") }
 
-    private var desktop: Boolean
-        get() = prefs.getBoolean("desktop", true)
-        set(value) = prefs.edit().putBoolean("desktop", value).apply()
-    private var wide: Boolean
-        get() = prefs.getBoolean("wide", false)
-        set(value) = prefs.edit().putBoolean("wide", value).apply()
+    private var layout: Boolean
+        get() = prefs.getBoolean("layout", true)
+        set(value) = prefs.edit().putBoolean("layout", value).apply()
 
     private fun showMenu() {
         val trial = BackgroundTrialService.running
         val items = listOf<Pair<String, () -> Unit>>(
             "Odśwież stronę" to { webView.reload() },
             "Wróć do rozmów" to { webView.loadUrl(Site.START) },
-            (if (wide) "Szerokość: cała strona → zmień na telefon" else "Szerokość: telefon → zmień na całą stronę") to {
-                wide = !wide
-                note("szerokość: ${if (wide) "cała strona" else "telefon"}")
-                openPage()
+            (if (layout) "Wyłącz układ na telefon" else "Włącz układ na telefon") to {
+                layout = !layout
+                note("układ: ${if (layout) "włączony" else "wyłączony"} w menu")
+                webView.reload()
             },
-            (if (desktop) "Wersja: na komputer → zmień na telefon" else "Wersja: na telefon → zmień na komputer") to {
-                desktop = !desktop
-                note("wersja strony: ${if (desktop) "na komputer" else "na telefon"}")
-                openPage()
-            },
+            "Sprawdź aktualizację dodatków" to { checkScripts() },
+            "Raport układu" to { showReport() },
+            "Dziennik" to { showText("Dziennik", Journal.read(this).reversed().joinToString("\n"), true) },
             (if (trial) "Zakończ próbę w tle" else "Zacznij próbę w tle (${BackgroundTrialService.MINUTES} min)") to {
                 if (trial) BackgroundTrialService.stop(this) else {
                     if (Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -266,30 +320,64 @@ class MainActivity : Activity() {
                     BackgroundTrialService.start(this)
                     toast("Zgaś ekran i poproś kogoś o wiadomość")
                 }
-            },
-            "Dziennik próby" to { showJournal() }
+            }
         )
-        AlertDialog.Builder(this).setTitle("Menu próby")
+        val name = packageManager.getPackageInfo(packageName, 0).versionName
+        AlertDialog.Builder(this).setTitle("MEK $name · układ ${pack.find("messages").firstOrNull()?.version.orEmpty()}")
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
             .setNegativeButton("Zamknij", null).show()
     }
 
-    private fun showJournal() {
-        val text = Journal.read(this).reversed().joinToString("\n").ifEmpty { "Pusto." }
-        AlertDialog.Builder(this).setTitle("Dziennik próby").setMessage(text)
-            .setPositiveButton("Kopiuj") { _, _ ->
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dziennik MEK", text))
-                toast("Skopiowano")
-            }
-            .setNeutralButton("Wyczyść") { _, _ -> Journal.clear(this) }
-            .setNegativeButton("Zamknij", null).show()
+    private fun showReport() {
+        val script = pack.find("report").firstOrNull()
+        if (script == null || !mayAddOn()) return toast("Otwórz najpierw rozmowy")
+        webView.evaluateJavascript(script.code.trim()) { raw ->
+            val text = runCatching { JSONArray("[$raw]").getString(0) }.getOrDefault("")
+            if (!isFinishing) showText("Raport układu", if (text.isBlank() || text == "null") "Nie udało się zrobić raportu." else text, false)
+        }
     }
 
-    @Deprecated("Wystarcza dla próby")
+    /** Pobranie to jeszcze nie zgoda: nowe skrypty ruszają dopiero po „Zainstaluj”. */
+    private fun checkScripts() {
+        toast("Sprawdzam dodatki")
+        thread {
+            val result = runCatching { store.check() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val error = result.exceptionOrNull()
+                val found = result.getOrNull()
+                if (error != null) return@runOnUiThread toast("Nie udało się: ${error.message ?: "brak połączenia"}")
+                if (found == null) return@runOnUiThread toast("Masz najnowsze dodatki")
+                AlertDialog.Builder(this).setTitle("Nowe dodatki")
+                    .setMessage(pack.news(found.first).joinToString("\n\n") { "${it.name} ${it.version}\n${it.changes}" })
+                    .setPositiveButton("Zainstaluj") { _, _ ->
+                        runCatching { store.install(found.second); pack = store.active() }
+                            .onSuccess { note("dodatki zaktualizowane"); webView.reload() }
+                            .onFailure { toast("Nie udało się zapisać dodatków") }
+                    }
+                    .setNegativeButton("Nie teraz", null).show()
+            }
+        }
+    }
+
+    private fun showText(title: String, text: String, clearable: Boolean) {
+        val shown = text.ifEmpty { "Pusto." }
+        val dialog = AlertDialog.Builder(this).setTitle(title).setMessage(shown)
+            .setPositiveButton("Kopiuj") { _, _ ->
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, shown))
+                toast("Skopiowano")
+            }
+            .setNegativeButton("Zamknij", null)
+        if (clearable) dialog.setNeutralButton("Wyczyść") { _, _ -> Journal.clear(this) }
+        dialog.show()
+    }
+
+    @Deprecated("Bez biblioteki AndroidX")
     override fun onBackPressed() {
         val now = SystemClock.elapsedRealtime()
         when {
             webView.canGoBack() -> webView.goBack()
+            lastKind.startsWith("czat") -> webView.loadUrl(Site.START) // czat otwarty bez historii
             now - lastBack < 2000L -> moveTaskToBack(true)
             else -> { lastBack = now; toast("Naciśnij Wstecz ponownie, aby wyjść") }
         }

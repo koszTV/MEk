@@ -1,0 +1,16 @@
+[
+  {
+    "file": "layout.js",
+    "name": "Układ na telefon",
+    "version": "1.0",
+    "when": "messages",
+    "changes": "Chowa górny pasek Facebooka i puste marginesy wokół rozmów. Gdy coś się nie zgadza, sam się wycofuje."
+  },
+  {
+    "file": "raport.js",
+    "name": "Raport układu",
+    "version": "1.0",
+    "when": "report",
+    "changes": "Opis budowy strony do poprawiania układu. Bez nazwisk i treści."
+  }
+]

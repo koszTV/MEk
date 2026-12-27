@@ -1,7 +1,13 @@
 package com.mek.app
 
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.ContentValues
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -10,7 +16,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.FileInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -23,7 +28,7 @@ class TrialTest {
     private val page get() = MainActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }.get(activity) as WebView
 
     private fun log(text: String) { Log.i("MekTest", text) }
-    private fun shell(command: String) = FileInputStream(instrumentation.uiAutomation.executeShellCommand(command).fileDescriptor).use { String(it.readBytes()) }
+    private fun shell(command: String) = ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { String(it.readBytes()) }
     private fun picture(name: String) { shell("screencap -p /data/local/tmp/mek-$name.png") }
     private fun js(code: String): String? {
         val latch = CountDownLatch(1); var value: String? = null
@@ -46,6 +51,13 @@ class TrialTest {
             page.loadDataWithBaseURL("https://www.facebook.com/messages/t/1", "<title>Messenger</title><body>$body", "text/html", "utf-8", null)
         }
         until(30, "strona testowa") { js("document.body && !!document.getElementById('mek')") == "true" }
+    }
+
+    private fun tapPage(height: Float) {
+        val at = IntArray(2)
+        SystemClock.sleep(1000L)
+        instrumentation.runOnMainSync { page.getLocationOnScreen(at) }
+        shell("input tap ${at[0] + page.width / 2} ${at[1] + (page.height * height).toInt()}")
     }
 
     /** Raport z prawdziwego Facebooka. Bez konta widać tylko, czy strona w ogóle odpowiada. */
@@ -99,14 +111,61 @@ class TrialTest {
         open()
         fake("<input id=mek type=file accept='image/*' style='position:fixed;inset:0;width:100%;height:100%'>")
         assertEquals("\"undefined\"", js("typeof window.MEK"))
-        val at = IntArray(2)
-        instrumentation.runOnMainSync { page.getLocationOnScreen(at) }
-        SystemClock.sleep(1000L)
-        shell("input tap ${at[0] + page.width / 2} ${at[1] + page.height / 2}")
+        tapPage(0.5f)
         until(20, "okno wyboru pliku") { !shell("dumpsys activity activities").lines().first { "ResumedActivity" in it }.contains(app.packageName) }
+        SystemClock.sleep(3000L)
         picture("wybor-pliku")
         shell("input keyevent KEYCODE_BACK")
         until(20, "powrót z wyboru") { journal("wybór pliku: anulowany") }
+        instrumentation.runOnMainSync { activity.finish() }
+    }
+
+    /** Wybrane zdjęcie ma dotrzeć do strony w całości. Okno wyboru zastępuje test. */
+    @Test fun pickedPhotoReachesThePage() {
+        val bytes = ByteArray(200_000) { (it % 251).toByte() }
+        val uri = app.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "mek-test.jpg"); put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+        })!!
+        app.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        val filter = IntentFilter(Intent.ACTION_GET_CONTENT).apply { addCategory(Intent.CATEGORY_OPENABLE); addDataType("image/*") }
+        val monitor = instrumentation.addMonitor(filter, Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri)), true)
+        try {
+            open()
+            fake("<input id=mek type=file accept='image/*' style='position:fixed;left:0;top:0;width:100%;height:100%'>")
+            js("window.__f = ''; mek.onchange = async () => { const b = new Uint8Array(await mek.files[0].arrayBuffer()); __f = b.length + ' ' + b[250] + ' ' + b[199999] }")
+            tapPage(0.5f)
+            until(20, "zdjęcie na stronie") { js("__f").orEmpty().length > 2 }
+            log("zdjęcie: " + js("__f"))
+            assertEquals("\"200000 250 ${199999 % 251}\"", js("__f"))
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            app.contentResolver.delete(uri, null, null)
+        }
+        instrumentation.runOnMainSync { activity.finish() }
+    }
+
+    /** Pole pisania na dole ma zostać nad klawiaturą, a wpisany tekst ma być cały. */
+    @Test fun keyboardDoesNotCoverTheField() {
+        open()
+        fake("<input id=mek style='position:fixed;left:0;bottom:0;width:100%;height:60px;font-size:20px'>")
+        val before = js("innerHeight")!!.toInt()
+        tapPage(0.97f)
+        until(30, "klawiatura") { js("innerHeight")!!.toInt() < before - 100 }
+        shell("input text proba123")
+        until(20, "tekst") { js("mek.value") == "\"proba123\"" }
+        picture("klawiatura")
+        log("klawiatura: wysokość $before -> " + js("innerHeight"))
+        instrumentation.runOnMainSync { activity.finish() }
+    }
+
+    @Test fun menuAndJournal() {
+        open()
+        fake("<p id=mek>test</p>")
+        fun call(name: String) = instrumentation.runOnMainSync { MainActivity::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(activity) }
+        call("showMenu"); SystemClock.sleep(1500L); picture("menu")
+        shell("input keyevent KEYCODE_BACK"); SystemClock.sleep(800L)
+        call("showJournal"); SystemClock.sleep(1500L); picture("dziennik")
+        shell("input keyevent KEYCODE_BACK"); SystemClock.sleep(800L)
         instrumentation.runOnMainSync { activity.finish() }
     }
 

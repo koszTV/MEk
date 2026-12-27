@@ -82,7 +82,6 @@ class MainActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configure(view: WebView) {
-        view.setBackgroundColor(getColor(R.color.mek_bg))
         CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(view, true) }
         view.settings.apply {
             javaScriptEnabled = true

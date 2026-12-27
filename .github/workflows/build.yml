@@ -81,3 +81,26 @@ jobs:
         with:
           name: results-${{ matrix.api }}
           path: results
+
+  # APK próby i raporty z emulatorów na osobnej gałęzi, którą zapisuje tylko automat.
+  results:
+    needs: [build, phone]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: /tmp/all }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q /tmp/branch && cd /tmp/branch
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan proba-wyniki
+          cp /tmp/all/MEK-proba-apk/app-proba.apk MEK-proba.apk
+          for d in /tmp/all/results-*; do cp -r "$d" .; done
+          sha256sum MEK-proba.apk > SHA256.txt
+          printf '%s\n' "Wyniki automatu dla zmiany ${GITHUB_SHA}." > README.md
+          git add -A && git commit -q -m "Wyniki dla ${GITHUB_SHA::12}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:proba-wyniki

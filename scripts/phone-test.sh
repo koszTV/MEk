@@ -6,6 +6,7 @@ mkdir -p results
 adb install -r app/build/outputs/apk/proba/app-proba.apk || exit 1
 adb install -r app/build/outputs/apk/androidTest/proba/app-proba-androidTest.apk || exit 1
 sleep 60 # świeży system aktualizuje jeszcze własne pakiety, także WebView
+adb shell settings put global hide_error_dialogs 1 # okna „nie odpowiada” samego emulatora zasłaniały próbę
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb logcat -c
 failed=0

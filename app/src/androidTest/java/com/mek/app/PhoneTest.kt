@@ -90,7 +90,7 @@ class PhoneTest {
         val at = js("(() => { const r = document.getElementById('mek-menu').getBoundingClientRect(); return (r.left + r.width / 2) * devicePixelRatio + ' ' + (r.top + r.height / 2) * devicePixelRatio })()")!!.trim('"').split(' ').map { it.toFloat().toInt() }
         val corner = IntArray(2); instrumentation.runOnMainSync { page.getLocationOnScreen(corner) }
         shell("input tap ${corner[0] + at[0]} ${corner[1] + at[1]}")
-        until(15, "menu") { var focus = true; instrumentation.runOnMainSync { focus = activity.hasWindowFocus() }; !focus }
+        until(15, "menu") { !instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText("Raport układu").isNullOrEmpty() }
         SystemClock.sleep(800L); picture("menu")
         shell("input keyevent KEYCODE_BACK")
 

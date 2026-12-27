@@ -6,7 +6,7 @@
   let token = "__MEK_TOKEN__";
   if (window.__mekLayout) { window.__mekLayout.check(token); return; }
   const root = document.documentElement;
-  const say = word => console.debug("mek:" + token + ":" + word);
+  const say = word => console.log("mek:" + token + ":" + word);
   const THREAD = 'a[href*="/messages/t/"],a[href*="/messages/e2ee/t/"]';
   const FIELD = '[role="textbox"][contenteditable="true"]';
 

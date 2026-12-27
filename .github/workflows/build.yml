@@ -44,13 +44,13 @@ jobs:
       - name: Testy skryptów
         run: |
           npm install --no-save --silent playwright@1.56.1
-          npx playwright install --with-deps chromium > /dev/null
-          node testy/uklad.mjs
+          CHROME="$(command -v google-chrome)" node testy/uklad.mjs > uklad.txt 2>&1 || { cat uklad.txt; echo "::error::$(tail -c 1500 uklad.txt | tr '\n' ' ')"; exit 1; }
+          cat uklad.txt
           node testy/strony.mjs app/src/androidTest/assets
       - name: Testy kodu i APK
         run: |
           mkdir -p /tmp/wzor && bash scripts/test-podpisu.sh /tmp/klucz - /tmp/wzor
-          MEK_FIXTURE=/tmp/wzor gradle testProbaUnitTest assembleRelease assembleProba assembleProbaAndroidTest --stacktrace
+          MEK_FIXTURE=/tmp/wzor gradle testProbaUnitTest assembleRelease assembleProba assembleProbaAndroidTest > gradle.txt 2>&1 || { cat gradle.txt; echo "::error::$(grep -E '^e: |FAILED|went wrong|error:' gradle.txt | head -c 2500 | tr '\n' '|')"; exit 1; }
           grep -L 'skipped="0"' app/build/test-results/testProbaUnitTest/*.xml | (! grep .)
       - name: Podpisywanie jednorazowym kluczem
         run: |

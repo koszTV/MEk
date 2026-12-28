@@ -5,6 +5,8 @@ Nieoficjalna aplikacja na Androida, która otwiera stronę wiadomości Facebooka
 - **Dodatki** (`skrypty/`) działają tylko na `/messages` po zalogowaniu. Nie działają na logowaniu ani weryfikacji i wyłączają się, gdy na ekranie jest pole hasła.
 - **Układ** (`layout.js`) zmienia tylko wygląd. Jeśli po zmianie widać mniej niż przed nią, sam się wycofuje.
 - **Raport układu** opisuje budowę strony bez nazwisk, treści i numerów rozmów. Zostaje na telefonie, dopóki go nie skopiujesz.
+- **Powiadomienia** (włączane w menu) działają też przy zgaszonym ekranie i zamkniętym oknie: Odpowiedz, Przeczytane, Wycisz, a przy połączeniach dzwonek, Odbierz i Odrzuć. Odpowiedź idzie tylko do czatu o tym samym identyfikatorze, a w razie wątpliwości nie jest wysyłana.
+- **Rozmowy** otwierają się w osobnym oknie nad listą. W menu można wrócić do jednego okna.
 - **Aktualizacja dodatków** to jedna paczka podpisana kluczem APK. Instaluje się dopiero po zgodzie w menu.
 - MEK prosi o wersję strony „na komputer”, jak Chrome po zaznaczeniu tej opcji. Nie obchodzi blokad ani weryfikacji.
 

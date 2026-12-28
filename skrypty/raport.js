@@ -7,7 +7,7 @@
     "otwórz zamknij wstecz wróć nowa nowy menu ustawienia opcje więcej inne konta konto szukaj wyszukaj w na i z do o się nie połączenie połączenia głosowe wideo zadzwoń rozpocznij " +
     "informacje konwersacji konwersacja szczegóły naklejkę naklejka naklejki gif emoji polub kciuk plik pliki załącz dodaj zdjęcie zdjęcia nagraj klip głosowy audio odpowiedz reaguj reakcja " +
     "powiadomienia twój profil strona główna zawartość dolna górna nagłówek stopka wszystkie nieprzeczytane grupy społeczności archiwum prośby marketplace przewiń dół " +
-    "ty min godz dzień dni tydz tyg teraz nieprzeczytana odpowiedzieć kontynuować oznacz jako przeczytane wyciszono aktywny aktywna wysłano chats chat message messages send open close back new more menu search voice video call info sticker file photo").split(" "));
+    "ty min godz dzień dni tydz tyg teraz nieprzeczytana odpowiedzieć kontynuować oznacz jako przeczytane wyciszono aktywny aktywna wysłano dzwoni dzwonił dzwoniła dzwoniłał ciebie ci cię wysłał wysłała wysłałał odbierz odrzuć ignoruj odebrać nieodebrane nieodebrana przychodzące trwa użytkownik od chats chat message messages send open close back new more menu search voice video call info sticker file photo").split(" "));
   const clean = text => (text || "").trim().split(/\s+/).slice(0, 12).map(w => WORDS.has(w.toLowerCase().replace(/[^\p{L}]/gu, "")) ? w.replace(/[^\p{L}]/gu, "") : "…").join(" ").replace(/(… ?)+/g, "… ").trim();
   const path = href => { try { return new URL(href, location.href).pathname.split("/").map(p => ["", "messages", "t", "e2ee", "new", "requests", "archived", "groupcall"].includes(p) ? p : "#").join("/"); } catch (_) { return "?"; } };
   const n = Math.round;
@@ -29,7 +29,7 @@
   root.removeAttribute("data-mek");
   try {
   const lines = [], seen = new Set();
-  lines.push("MEK raport 3", "ekran " + innerWidth + "x" + innerHeight + " dpr " + devicePixelRatio, "strona " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight,
+  lines.push("MEK raport 4", "ekran " + innerWidth + "x" + innerHeight + " dpr " + devicePixelRatio, "strona " + document.documentElement.scrollWidth + "x" + document.documentElement.scrollHeight,
     "adres " + path(location.href), "header-height " + (getComputedStyle(document.documentElement).getPropertyValue("--header-height").trim() || "brak"),
     "układ " + JSON.stringify(layout));
   const visible = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > -50 && r.top < innerHeight + 400; };
@@ -48,6 +48,9 @@
   chain("pasek", document.elementsFromPoint(24, 28)[0]);
   // Budowa wiersza rozmowy: po niej MEK poznaje nową wiadomość.
   lines.push("## powiadomienia " + JSON.stringify(window.__mekNews?.status() || null));
+  const seenNow = window.__mekNews?.seen?.();
+  for (const t of seenNow?.titles || []) lines.push('tytuł "' + clean(t) + '"');
+  if (seenNow?.dialog) { lines.push("okno połączenia"); for (const e of seenNow.dialog) lines.push("  " + e.tag + " " + e.role + ' label="' + clean(e.label) + '" "' + clean(e.text) + '"'); }
   for (const row of threads.filter(a => /\/t\/\d/.test(a.getAttribute("href"))).slice(0, 4)) {
     lines.push("wiersz " + describe(row));
     for (const e of [...row.querySelectorAll("*")].slice(0, 90)) {

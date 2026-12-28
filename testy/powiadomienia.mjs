@@ -81,6 +81,45 @@ await test("strona w tle wie, że nikt nie patrzy", async () => {
   assert.deepEqual(await see(), ["hidden", true, false]); await t.page.evaluate(() => __mekHidden(false)); assert.deepEqual((await see()).slice(0, 2), ["visible", false]);
   assert.equal(await t.page.evaluate(() => n), 2); await t.done();
 });
+const hide = t => t.page.evaluate(() => __mekHidden(true));
+/** Facebook mruga tytułem na zmianę ze zwykłym. */
+const flash = async (t, text, times = 3) => { for (let i = 0; i < times; i++) for (const x of [text, "Messenger"]) { await t.page.evaluate(v => { document.title = v; }, x); await t.page.waitForTimeout(500); } };
+const news = t => t.said.filter(s => s.word === "news");
+const M = { ...C, name: "Marek Próbny" };
+await test("połączenie z tytułu dzwoni raz, z nazwą i właściwym czatem", async () => {
+  const t = await open([A, B, M]); await hide(t);
+  await flash(t, "Marek Próbny dzwoni do Ciebie", 6);
+  assert.deepEqual(news(t).map(s => [s.id, s.name, s.text]), [["100002", "Marek Próbny", "📞 Marek Próbny dzwoni do Ciebie"]]);
+  await t.set([{ ...M, text: "Nieodebrane połączenie od: Marek", age: "teraz" }, A, B]);
+  assert.equal(news(t).length, 1); await t.done();
+});
+await test("samo imię: działa przy jednej rozmowie, przy dwóch decyduje najświeższa", async () => {
+  let t = await open([A, B, M]); await hide(t); await flash(t, "Marek dzwoni"); assert.deepEqual(news(t).map(s => s.id), ["100002"]); await t.done();
+  t = await open([A, B, C]); await hide(t); await flash(t, "Zofia dzwoni"); assert.deepEqual(news(t), []);
+  await t.set([{ ...C, text: "Zofia dzwoniła do Ciebie", age: "teraz" }, A, B]); assert.deepEqual(news(t).map(s => s.id), ["100002"]); await t.done();
+});
+await test("nieodebrane połączenie na liście, gdy tytuł nic nie powiedział", async () => {
+  const t = await open([A, B, C]); await hide(t); await t.set([{ ...A, text: "Nieodebrane połączenie", age: "teraz" }, B, C]); await t.set([{ ...A, text: "Nieodebrane połączenie", age: "1 min" }, B, C]);
+  assert.deepEqual(news(t).map(s => [s.id, s.text]), [["100000", "📞 Nieodebrane połączenie"]]); await t.done();
+});
+await test("okno połączenia: powiadamia, niczego nie klika, raport bez nazwiska", async () => {
+  const t = await open([A, B, M]); await hide(t);
+  await t.page.evaluate(() => { window.hits = 0; const d = document.createElement("div"); d.setAttribute("role", "dialog"); d.innerHTML = '<h2>Marek Próbny</h2><span>dzwoni do Ciebie</span><div role="button" aria-label="Odbierz połączenie"></div><div role="button" aria-label="Odrzuć połączenie"></div>'; d.onclick = () => hits++; document.body.append(d); });
+  await t.page.waitForTimeout(1500); assert.deepEqual(news(t).map(s => [s.id, s.text]), [["100002", "📞 Dzwoni do Ciebie"]]); assert.equal(await t.page.evaluate(() => hits), 0);
+  const text = await t.page.evaluate(source("raport.js")); assert.match(text, /okno połączenia[\s\S]*Odbierz połączenie/); assert.ok(!/Marek|Próbny/.test(text)); await t.done();
+});
+await test("wiadomość z tytułu: lista ma pierwszeństwo, tytuł ratuje, gdy lista milczy", async () => {
+  let t = await open([A, B, C]); await hide(t); const go = flash(t, "Klub Wędkarski: nowa wiadomość", 9); await t.page.waitForTimeout(700);
+  await t.page.evaluate(h => { document.querySelector(".rows").innerHTML = h; }, strona.rows([now(B, "Bartek: hej", "teraz"), A, C])); await go;
+  assert.deepEqual(news(t).map(s => s.text), ["Bartek: hej"]); await t.done();
+  t = await open([A, B, C]); await hide(t); await flash(t, "Klub Wędkarski: nowa wiadomość", 9);
+  assert.deepEqual(news(t).map(s => [s.id, s.text]), [["100001", "Klub Wędkarski: nowa wiadomość"]]); await t.done();
+});
+await test("tytuł otwartego czatu i mruganie przy otwartym oknie nie dzwonią", async () => {
+  const t = await open([A, B, M]); await t.page.evaluate(() => { document.title = "Klub Wędkarski | Messenger"; }); await t.page.waitForTimeout(300);
+  await flash(t, "Marek dzwoni"); await hide(t); await t.page.evaluate(() => { document.title = "Klub Wędkarski | Messenger"; }); await t.page.waitForTimeout(8000);
+  assert.deepEqual(news(t), []); await t.done();
+});
 await test("raport z wierszem rozmowy dalej bez nazwisk i treści", async () => {
   const t = await open([now(A, "Tajemnica Bartka", "1 min"), B, C]); const text = await t.page.evaluate(source("raport.js"));
   for (const s of ["Zofia", "Testowa", "Klub", "Tajemnica", "Bartk", "jadę", "10000"]) assert.ok(!text.includes(s), s);

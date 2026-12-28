@@ -63,8 +63,75 @@
     };
   }
 
-  const chats = new Map(), waiting = new Map();
-  let started = false, last = 0, beat = 0, sent = 0;
+  const chats = new Map(), waiting = new Map(), called = new Map();
+  // Nieodebrane połączenie na liście nie musi wyglądać jak nieprzeczytana wiadomość.
+  const MISSED = /nieodebran|dzwonił|missed (video |voice |audio )?call|called you/i;
+  const CALL = /dzwoni|połączeni|\bcall(s|ed|ing)?\b/i, SENT = /wiadomo|message/i;
+  let started = false, last = 0, beat = 0, sent = 0, newsAt = 0, rowsNow = new Map();
+
+  // ---- tytuł karty i okno połączenia ----
+  // Gdy ktoś dzwoni albo pisze, a nikt nie patrzy, Facebook mruga tytułem strony. To najszybszy sygnał o połączeniu.
+  const usual = new Set(), flashed = new Map(), titles = [];
+  const plain = text => (text || "").replace(/^\s*\(\d+\+?\)\s*/, "").replace(/\s+/g, " ").trim();
+  const isUsual = t => !t || usual.has(t) || /^(messenger|facebook|czaty|chats)(\s*[|·–-]\s*(messenger|facebook))?$/i.test(t);
+  let pending = null, dialog = null, dialogSeen = false;
+
+  /** Jedno połączenie to jedno powiadomienie, choć widać je w tytule, w oknie i na liście. */
+  function call(row, text) {
+    if (Date.now() - (called.get(row.id) || 0) < 120000) return;
+    called.set(row.id, Date.now()); sent++; newsAt = Date.now();
+    say("news", { id: row.id, path: row.path, name: row.name, text: "📞 " + text.slice(0, 200), face: row.face, again: true });
+  }
+
+  /** Kogo dotyczy tekst: pełna nazwa z listy, a samo imię tylko wtedy, gdy pasuje dokładnie jedna rozmowa. */
+  const norm = s => " " + s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  function who(text) {
+    const low = norm(text), all = [...rowsNow.values()].filter(r => norm(r.name).trim());
+    let hits = all.filter(r => low.includes(norm(r.name)));
+    if (!hits.length) hits = all.filter(r => low.includes(norm(r.name.split(" ")[0])));
+    if (hits.length > 1) { const now = hits.filter(r => r.age !== null && r.age <= 2); if (now.length) hits = now; }
+    return hits.length === 1 ? hits[0] : null;
+  }
+
+  function watchTitle() {
+    const t = plain(document.title);
+    if (!document.hidden) { if (t && !CALL.test(t) && !SENT.test(t)) usual.add(t); return; }
+    if (isUsual(t)) return;
+    const seen = flashed.get(t) || 0; flashed.set(t, Date.now());
+    if (Date.now() - seen < 90000) return;               // to samo mruganie co przed chwilą
+    titles.push(t); if (titles.length > 6) titles.shift();
+    pending = { text: t, at: Date.now(), call: CALL.test(t) };
+    soon();
+  }
+
+  /** Okno przychodzącego połączenia: ma przyciski odebrania i odrzucenia. Niczego nie klikamy. */
+  function watchDialog() {
+    const found = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].find(d => {
+      const labels = [...d.querySelectorAll('[role="button"],button')].map(b => (b.getAttribute("aria-label") || "") + " " + b.textContent).join(" ");
+      return /odbierz|accept|answer/i.test(labels) && /odrzuć|decline|ignoruj|reject/i.test(labels);
+    });
+    if (found && !dialogSeen) {
+      dialog = [...found.querySelectorAll('[role],button,h1,h2,h3,span')].filter(e => e.hasAttribute("aria-label") || ![...e.children].length && e.textContent.trim()).slice(0, 25)
+        .map(e => ({ tag: e.tagName.toLowerCase(), role: e.getAttribute("role") || "", label: e.getAttribute("aria-label") || "", text: e.children.length ? "" : e.textContent }));
+      if (document.hidden) pending = { text: (found.getAttribute("aria-label") || "") + " " + [...found.querySelectorAll("*")].filter(e => !e.children.length).map(e => e.textContent).join(" "), at: Date.now(), call: true, say: "Dzwoni do Ciebie" };
+    }
+    dialogSeen = !!found;
+  }
+
+  function resolve() {
+    watchDialog();
+    if (!pending) return;
+    const wait = Date.now() - pending.at, row = who(pending.text);
+    if (pending.call) {
+      if (row) { if (!row.muted) call(row, pending.say || pending.text); pending = null; }
+    } else if (newsAt >= pending.at - 5000) pending = null; // lista rozmów już o tym powiedziała
+    else if (wait > 6000) {
+      if (row && !row.muted) { sent++; newsAt = Date.now(); say("news", { id: row.id, path: row.path, name: row.name, text: pending.text, face: row.face, again: true }); }
+      pending = null;
+    }
+    if (pending && wait > 20000) pending = null;
+    if (pending) setTimeout(soon, 1500);
+  }
 
   function scan() {
     beat = Date.now();
@@ -91,20 +158,24 @@
       } else waiting.delete(row.id);
       if (old?.unread && !row.unread) say("read", { id: row.id });
       const again = !!old && old.unread && old.text === row.text && old.age !== null && row.age !== null && row.age < old.age;
+      const missed = !row.unread && !row.own && MISSED.test(row.text);
       const fresh = row.age === null ? place < 3 && started : row.age <= quiet + (started ? 3 : 0);
       if (!baseline && row.unread && !row.own && !row.muted && fresh && (!old || !old.unread || old.text !== row.text || again)) {
-        sent++;
+        sent++; newsAt = beat;
         say("news", { id: row.id, path: row.path, name: row.name, text: row.text, face: row.face, again });
       }
+      else if (!baseline && missed && !row.muted && fresh && old && (old.text !== row.text || old.age !== null && row.age !== null && row.age < old.age)) call(row, row.text);
       chats.set(row.id, row);
     }
+    rowsNow = rows;
+    resolve();
     started = true; last = beat;
     return beat;
   }
 
   let timer = 0, ran = -1000;
   const soon = () => { if (!timer) timer = setTimeout(() => { timer = 0; ran = performance.now(); try { scan(); } catch (_) {} }, Math.max(60, ran + 700 - performance.now())); };
-  new MutationObserver(soon).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["href", "aria-label"] });
+  new MutationObserver(() => { watchTitle(); soon(); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["href", "aria-label"] });
   window.__mekNews = {
     token: next => { token = next; }, scan,
     open: path => {
@@ -114,7 +185,9 @@
       if (!a) return false;
       a.click(); return true;
     },
-    status: () => ({ rozmowy: chats.size, nieprzeczytane: [...chats.values()].filter(c => c.unread).length, bezCzasu: [...chats.values()].filter(c => c.age === null).length, beznazwy: [...chats.values()].filter(c => !c.name).length, zgloszone: sent })
+    status: () => ({ rozmowy: chats.size, nieprzeczytane: [...chats.values()].filter(c => c.unread).length, bezCzasu: [...chats.values()].filter(c => c.age === null).length, beznazwy: [...chats.values()].filter(c => !c.name).length, zgloszone: sent, tytuly: titles.length }),
+    seen: () => ({ titles: [...titles], dialog })
   };
+  watchTitle();
   soon();
 })();

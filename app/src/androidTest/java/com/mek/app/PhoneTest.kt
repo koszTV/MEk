@@ -349,6 +349,21 @@ class PhoneTest {
         instrumentation.runOnMainSync { activity.finish() }
     }
 
+    /** Bez internetu MEK mówi o tym wprost, a po jego powrocie sam wczytuje stronę. */
+    @Test fun comesBackAfterNoInternet() {
+        try {
+            shell("cmd connectivity airplane-mode enable"); SystemClock.sleep(6000L)
+            open()
+            until(60, "komunikat o braku połączenia") { find("Brak połączenia, próbuję ponownie") != null }
+            picture("bez-internetu")
+            main { assertEquals("Brak połączenia z Facebookiem, próbuję ponownie", Page.status()) }
+            assertTrue(journal("strona nie wczytała się"))
+        } finally { shell("cmd connectivity airplane-mode disable") }
+        until(120, "strona po powrocie internetu") { js("location.host + ' ' + (document.readyState === 'complete')") == "\"www.facebook.com true\"" }
+        until(10, "zwykły adres") { find("Brak połączenia, próbuję ponownie") == null && find("www.facebook.com") != null }
+        main { activity.finish() }
+    }
+
     @Test fun menuOpens() {
         open()
         fake("<p id=mek>test</p>")

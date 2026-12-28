@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -74,6 +76,9 @@ internal object Page {
     private var goneAt = 0L
     private var startedAt = 0L
     private var failures = 0
+    private var broken: String? = null // adres, który się nie wczytał
+    private var brokenAt = -10_000L
+    private var deaf = 0
     private var wanted: String? = null
     private val prefs get() = app.getSharedPreferences("mek", Context.MODE_PRIVATE)
 
@@ -90,6 +95,7 @@ internal object Page {
             store = PackStore(app)
             pack = store.active()
             notifier = Notifier(app)
+            watchNetwork()
             val engine = WebView.getCurrentWebViewPackage()?.versionName ?: "nieznany"
             Journal.add(app, "start MEK-a, Android ${android.os.Build.VERSION.RELEASE}, WebView $engine, zalogowanie z poprzedniego razu: ${if (signedIn()) "jest" else "brak"}")
         }
@@ -140,13 +146,14 @@ internal object Page {
 
     fun close() {
         handler.removeCallbacksAndMessages(null)
+        broken = null; deaf = 0
         view?.destroy()
         view = null
     }
 
     fun seen(now: Boolean) {
         if (now == visible) return
-        if (now) { visible = true; if (away) note("wrócił na ekran"); hide(false); openWanted() }
+        if (now) { visible = true; if (away) note("wrócił na ekran"); hide(false); openWanted(); retrySoon() }
         else { CookieManager.getInstance().flush(); note("zszedł z ekranu"); visible = false; away = true; hide(true) }
         ListenService.sync()
     }
@@ -203,6 +210,8 @@ internal object Page {
             if (from !== view) return
             view?.awake = false
             startedAt = SystemClock.elapsedRealtime()
+            // Zgłoszenie błędu i start strony z błędem mogą przyjść w dowolnej kolejności.
+            if (startedAt - brokenAt > 1000L) mended()
             screen?.bar(true)
             moved(url)
             syncBar()
@@ -211,6 +220,7 @@ internal object Page {
         override fun onPageCommitVisible(from: WebView, url: String?) { if (from === view) addOns() }
         override fun onPageFinished(from: WebView, url: String?) {
             if (from !== view) return
+            if (broken == null) failures = 0
             addOns()
             syncBar()
             if (mayAddOn()) openWanted()
@@ -226,7 +236,7 @@ internal object Page {
         override fun onReceivedError(from: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (from !== view || !request.isForMainFrame) return
             note("strona nie wczytała się: błąd ${error.errorCode}")
-            if (!visible && ListenService.enabled(app)) handler.postDelayed({ if (!visible) view?.loadUrl(Site.START) }, minOf(15L, 1L shl failures++.coerceAtMost(4)) * 60_000L)
+            failed(request.url.toString())
         }
 
         override fun onReceivedHttpError(from: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -279,6 +289,40 @@ internal object Page {
         }, 7_000L)
     }
 
+    // ---- brak połączenia ----
+
+    private fun failed(url: String) {
+        broken = url
+        brokenAt = SystemClock.elapsedRealtime()
+        handler.removeCallbacks(retry)
+        if (visible || ListenService.enabled(app)) handler.postDelayed(retry, minOf(300L, 10L shl minOf(failures++, 5)) * 1000L)
+        show(url)
+        ListenService.sync()
+    }
+
+    private fun mended() {
+        if (broken == null) return
+        broken = null
+        handler.removeCallbacks(retry)
+        ListenService.sync()
+    }
+
+    private val retry = Runnable {
+        val url = broken ?: return@Runnable
+        if (!visible && !ListenService.enabled(app)) return@Runnable // spróbujemy po powrocie na ekran
+        val uri = Uri.parse(url)
+        view?.loadUrl(if (Site.isOwn(uri.scheme, uri.host)) url else Site.START)
+    }
+
+    /** Wrócił internet albo okno: nie czekaj na kolejną próbę. */
+    private fun retrySoon() { if (broken != null) { failures = 0; handler.removeCallbacks(retry); handler.postDelayed(retry, 1500L) } }
+
+    private fun watchNetwork() = runCatching {
+        app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { handler.post { retrySoon() } }
+        })
+    }
+
     private fun moved(url: String?) {
         show(url)
         val uri = url?.let(Uri::parse)
@@ -286,13 +330,14 @@ internal object Page {
         if (next == kind) return
         kind = next
         note("$next (zalogowanie: ${if (signedIn()) "jest" else "brak"})")
-        if (next == "logowanie" || next == "weryfikacja Facebooka") { if (!visible && ListenService.enabled(app)) notifier.signIn() } else if (signedIn()) { failures = 0; notifier.signedIn() }
+        if (next == "logowanie" || next == "weryfikacja Facebooka") { if (!visible && ListenService.enabled(app)) notifier.signIn() } else if (signedIn()) notifier.signedIn()
         ListenService.sync()
     }
 
     private fun show(url: String?) {
         val uri = url?.let(Uri::parse)
-        screen?.address(uri?.scheme == "https", uri?.host.orEmpty())
+        if (broken != null) screen?.address(false, "Brak połączenia, próbuję ponownie")
+        else screen?.address(uri?.scheme == "https", uri?.host.orEmpty())
     }
 
     /** Sprawdza tylko, czy ciasteczko zalogowania istnieje. Jego treść nigdzie nie trafia. */
@@ -376,6 +421,9 @@ internal object Page {
                 val now = SystemClock.elapsedRealtime()
                 if (now - answered > 90_000L) note("przerwa ${(now - answered) / 60_000L} min: Android uśpił MEK-a")
                 answered = now
+                // Strona żyje, ale skrypt powiadomień w niej nie działa, np. po błędzie serwera. Po 5 minutach wczytaj od nowa.
+                deaf = if (it == "1" && broken == null && signedIn()) deaf + 1 else 0
+                if (deaf >= 20) { deaf = 0; note("strona nie nasłuchuje, wczytuję od nowa"); return@evaluateJavascript open() }
                 if ((it.toDoubleOrNull() ?: 0.0) > 1e12 && System.currentTimeMillis() - prefs.getLong("beat", 0L) > 45_000L)
                     prefs.edit().putLong("beat", System.currentTimeMillis()).apply()
             }
@@ -384,6 +432,7 @@ internal object Page {
 
     fun status(): String = when {
         view == null -> "Łączenie"
+        broken != null -> "Brak połączenia z Facebookiem, próbuję ponownie"
         kind == "logowanie" || kind == "weryfikacja Facebooka" -> "Zaloguj się w MEK-u, żeby dostawać powiadomienia"
         else -> "Nasłuchuje nowych wiadomości"
     }

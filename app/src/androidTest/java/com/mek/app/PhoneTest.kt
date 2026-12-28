@@ -219,7 +219,8 @@ class PhoneTest {
         for (name in listOf("CAMERA", "RECORD_AUDIO")) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$name")
         listening()
         shell("input keyevent KEYCODE_HOME")
-        until(20, "zejście z ekranu") { journal("zszedł z ekranu") }
+        until(20, "zejście z ekranu") { var v = true; main { v = Page.visible }; !v }
+        SystemClock.sleep(1500L)
 
         // Odpowiedz: dokładnie jedna wiadomość, do właściwego czatu.
         rows(away("Będziesz?"), klub)
@@ -319,7 +320,8 @@ class PhoneTest {
         rows(zofia, klub); SystemClock.sleep(1500L)
 
         shell("input keyevent KEYCODE_HOME")
-        until(20, "zejście z ekranu") { journal("zszedł z ekranu") }
+        until(20, "zejście z ekranu") { var v = true; main { v = Page.visible }; !v }
+        SystemClock.sleep(1500L)
         var worst = 0L
         repeat(10) {
             SystemClock.sleep(30_000L)
@@ -476,7 +478,8 @@ class PhoneTest {
         assertTrue(latch.await(10, TimeUnit.SECONDS))
         SystemClock.sleep(3000L)
         shell("input keyevent KEYCODE_HOME")
-        until(20, "zejście z ekranu") { journal("zszedł z ekranu") }
+        until(20, "zejście z ekranu") { var v = true; main { v = Page.visible }; !v }
+        SystemClock.sleep(1500L)
         SystemClock.sleep(3000L)
     }
 

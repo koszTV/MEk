@@ -106,8 +106,12 @@ await test("raport nie zawiera nazwisk, treści ani numerów rozmów", async () 
 });
 }
 await test("gdy pełna wysokość by coś ucięła, zostaje samo schowanie paska", async () => {
-  html = strona.page2; const t = await open(LIST, html(strona.list2, ".grid{flex:none;height:458px}")); await t.run();
-  const s = await t.status(); assert.equal(s.full, false); assert.equal(s.undone, 0); assert.equal((await box(t.page, ".card")).x, 0); await t.done();
+  html = strona.page2; const t = await open(LIST, html(strona.list2, ".gridbox{flex:none;height:458px}")); await t.run();
+  const s = await t.status(); assert.equal(s.full, false); assert.equal(s.why, "inside"); assert.equal(s.undone, 0); assert.equal((await box(t.page, ".card")).x, 0); await t.done();
+});
+await test("krótka lista też wypełnia ekran", async () => {
+  const t = await open(LIST, html(strona.list2.replace(/(<a role="link" href="\/messages\/e2ee[\s\S]*?<\/a>){12}/, m => m.split("</a>").slice(0, 3).join("</a>") + "</a>"))); await t.run();
+  assert.equal(await t.page.locator(".rows a").count(), 3); assert.equal((await t.status()).full, true); await t.done();
 });
 await test("długi tytuł listy: przycisk M nie wchodzi na tekst, zostaje pasek aplikacji", async () => {
   const t = await open(LIST, html(strona.list2.replace(">Czaty</a>", ">Prośby o wiadomość</a>"))); await t.run();

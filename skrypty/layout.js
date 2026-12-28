@@ -23,7 +23,7 @@
     #mek-menu{all:unset;box-sizing:border-box;position:absolute;z-index:1;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(128,128,128,.22);color:#ffb454}
     #mek-menu:active{opacity:.6}`;
 
-  let cardNow = null, state = "", marked = [], blocked = "", said = "", undone = 0;
+  let why = "", cardNow = null, state = "", marked = [], blocked = "", said = "", undone = 0;
 
   const shown = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
   const kind = () => {
@@ -87,7 +87,11 @@
       card = card.parentElement;
     }
     cardNow = card && card !== document.body ? card : null;
-    const under = cardNow ? bottom(card) - bottom(target) : 0;
+    // Treść listy jest dużo dłuższa niż ekran, więc mierzymy okno, w którym się przewija, a nie samą treść.
+    let inside = target;
+    if (now === "list") while (inside && inside !== card && getComputedStyle(inside).overflowY === "visible") inside = inside.parentElement;
+    if (!inside) inside = target;
+    const under = cardNow ? bottom(card) - bottom(inside) : 0;
     if (cardNow) {
       mark(card, "data-mek-card");
       for (let el = card.parentElement; el && el !== root; el = el.parentElement) mark(el, "data-mek-wide");
@@ -103,8 +107,10 @@
       root.setAttribute("data-mek-full", "");
       const r = card.getBoundingClientRect();
       // Pełna wysokość zostaje tylko wtedy, gdy karta wypełnia ekran, a jej środek urósł razem z nią.
-      if (Math.abs(r.top) > 2 || Math.abs(r.bottom - innerHeight) > 2 || Math.abs(bottom(card) - bottom(target) - under) > 6 ||
-          root.scrollHeight > innerHeight + 2 || score(now) < before) root.removeAttribute("data-mek-full");
+      const off = [["top", Math.abs(r.top) > 2], ["bottom", Math.abs(r.bottom - innerHeight) > 2], ["inside", Math.abs(bottom(card) - bottom(inside) - under) > 6],
+        ["scroll", root.scrollHeight > innerHeight + 2], ["score", score(now) < before]].filter(x => x[1]).map(x => x[0]);
+      why = off.join(" ");
+      if (off.length) root.removeAttribute("data-mek-full");
     }
     const after = score(now), wide = target.getBoundingClientRect().width;
     if (after < before || wide < width - 2 || root.scrollWidth > innerWidth + 2) {
@@ -175,7 +181,7 @@
   new MutationObserver(soon).observe(root, { childList: true, subtree: true });
   addEventListener("popstate", soon);
   addEventListener("resize", soon);
-  window.__mekLayout = { check: next => { if (next !== token) { token = next; said = ""; } soon(); }, status: () => ({ state, blocked, said, undone, full: root.hasAttribute("data-mek-full"), menu: !!document.getElementById("mek-menu"),
+  window.__mekLayout = { check: next => { if (next !== token) { token = next; said = ""; } soon(); }, status: () => ({ state, blocked, said, undone, full: root.hasAttribute("data-mek-full"), why, menu: !!document.getElementById("mek-menu"),
     card: cardNow?.isConnected ? ["left", "top", "width", "height"].map(k => Math.round(cardNow.getBoundingClientRect()[k])) : null, marks: [...new Set(marked.map(m => m[1]))].map(n => n.slice(9) + " " + marked.filter(m => m[1] === n).length) }) };
   soon();
 })();

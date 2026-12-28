@@ -52,7 +52,7 @@ jobs:
       - name: Testy kodu i APK
         run: |
           mkdir -p /tmp/wzor && bash scripts/test-podpisu.sh /tmp/klucz - /tmp/wzor
-          MEK_FIXTURE=/tmp/wzor gradle testProbaUnitTest assembleRelease assembleProba assembleProbaAndroidTest > gradle.txt 2>&1 || { cat gradle.txt; echo "::error::$(grep -E '^e: |FAILED|went wrong|error:' gradle.txt | head -c 2500 | tr '\n' '|')"; exit 1; }
+          MEK_FIXTURE=/tmp/wzor gradle testProbaUnitTest assembleRelease assembleProba assembleProbaAndroidTest > gradle.txt 2>&1 || { cat gradle.txt; echo "::error::$(grep -E -A6 '^e: |FAILED|went wrong|error:|Error:' gradle.txt | head -c 3000 | tr '\n' '|')"; exit 1; }
           grep -L 'skipped="0"' app/build/test-results/testProbaUnitTest/*.xml | (! grep .)
       - name: Podpisywanie jednorazowym kluczem
         run: |

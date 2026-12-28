@@ -26,7 +26,7 @@ const css2 = `*{box-sizing:border-box}body{margin:0;background:#1c1c1d;color:#e4
   .card{height:calc(100vh - 88px);margin:16px 0 0 16px;border-radius:8px;background:#242526;overflow:hidden;max-width:100%}
   .lst{flex:1 1 300px;min-width:300px}.fill{position:relative;flex:1;min-height:0;overflow:hidden}.abs{position:absolute;inset:0;transform:translateX(0)}
   .head{display:flex;margin:20px 16px 12px;height:17px;align-items:center}.head .t{flex:1;margin:-7px 0}.head h1{margin:0;font-size:24px}.head .ic{margin:-10px 0 -10px 12px}
-  .grid{flex:1;min-height:0;overflow-y:auto}.grid a{display:block;height:72px;margin:0 8px;padding:12px}
+  .grid{height:100%;overflow-y:auto}.gridbox{flex:1;min-height:0;overflow:hidden}.grid a{display:block;height:72px;margin:0 8px;padding:12px}
   .main{width:100%;height:${H};padding-top:16px}.scroll{height:calc(100vh - 72px);overflow-y:auto}.scroll .card{margin:0 0 0 16px;flex:1;min-width:300px}
   .chead{height:64px;flex:none;display:flex;align-items:center;padding:0 16px;gap:8px}.log{flex:1;min-height:0;overflow-y:auto}.write{height:60px;flex:none;display:flex;padding:12px 4px}
   .write [role=textbox]{flex:1;min-width:0;background:#3a3b3c;border-radius:20px;padding:8px 12px;overflow:auto}.sr{position:absolute;width:1px;height:1px;overflow:hidden}`;
@@ -36,7 +36,7 @@ const bar2 = `<div role="banner"><div class="fix" style="left:0;margin-left:16px
 const nav2 = attr => `<div role="navigation" aria-label="Lista wątków" class="z col card lst" ${attr}><div class="fill"><div><div class="abs col">
   <div class="z head"><div class="z t"><span><h1><a role="link" href="/messages/t/">Czaty</a></h1></span></div><div role="button" class="ic" aria-label="Ustawienia czatów"></div><a role="link" class="ic" href="/messages/new/" aria-label="Nowa wiadomość"></a></div>
   <div style="padding:0 16px"><input type="search" aria-label="Szukaj w Messengerze" style="width:100%;height:36px"></div>
-  <div role="grid" aria-label="Czaty" class="z grid">${people.map((p, i) => `<a role="link" href="/messages/e2ee/t/10000${i}/">${p}: tajna treść ${i}</a>`).join("")}</div></div></div></div></div>`;
+  <div role="grid" aria-label="Czaty" class="z gridbox"><div class="grid"><div class="rows">${people.map((p, i) => `<a role="link" href="/messages/e2ee/t/10000${i}/">${p}: tajna treść ${i}</a>`).join("")}</div></div></div></div></div></div></div>`;
 export const list2 = nav2("");
 export const chat2 = nav2('style="position:absolute;height:0;width:300px"') + `<div role="main" aria-label="Rozmowa z ${people[0]}" class="z col main"><div class="z col scroll"><div class="z col card"><div class="chead">
   <div role="button" class="ic" aria-label="Wstecz"></div><a role="link" href="/1000/" style="flex:1">${people[0]}</a><div role="button" class="ic" aria-label="Rozpocznij połączenie głosowe"></div><div role="button" class="ic" aria-label="Rozpocznij połączenie wideo z ${people[0]}"></div></div>
@@ -45,7 +45,9 @@ export const chat2 = nav2('style="position:absolute;height:0;width:300px"') + `<
 export const page2 = (body, extra = "") => `<!doctype html><meta name=viewport content="width=device-width"><title>Messenger</title><style>:root{--header-height:56px}${css2}${extra}</style><body><div><div><div><div class="z"><div class="z"><div class="z col">
   ${bar2}<div class="col" style="position:relative;height:${H}"><h1 class="sr">Facebook</h1><div class="z col p8"><div class="z"><div class="z row" id="app">${body}</div></div></div></div></div></div></div></div></div></div><div role="alert" class="sr"></div>`;
 
-/** Wiersz rozmowy do testów powiadomień: nazwa, treść i czas osobno, jak na nagraniu z telefonu. */
-export const row = c => `<a role="link" href="/messages/${c.plain ? "" : "e2ee/"}t/${c.id}/" style="display:flex;gap:8px"><svg width="48" height="48" style="flex:none"><image href="${c.face || "https://scontent-waw2-1.xx.fbcdn.net/v/a.jpg"}"></image></svg>
-  <div style="flex:1;min-width:0">${c.unread ? '<span class="sr">Nieprzeczytana wiadomość:</span>' : ""}<div><span style="font-weight:600">${c.name}</span></div><div style="font-size:13px;line-height:18px"><span style="font-weight:${c.unread ? 600 : 400}">${c.text}</span><span aria-hidden="true"> · </span><abbr>${c.age}</abbr>${c.hint ? `<span> · ${c.hint}</span>` : ""}</div></div></a>`;
+/** Wiersz rozmowy przepisany z raportu układu nr 3 z telefonu (28.12.2026). */
+export const row = c => `<a role="link" aria-current="false" href="/messages/${c.plain ? "" : "e2ee/"}t/${c.id}/" style="display:flex;gap:12px;position:relative;height:72px;padding:8px"><img alt="" width="56" height="56" style="flex:none" src="${c.face || "https://scontent-waw2-1.xx.fbcdn.net/v/a.jpg"}">
+  <div style="flex:1;min-width:0;padding-top:7px"><div class="sr">Aktywny teraz</div><div class="sr">Czat z ${c.name}</div><div><span style="font-size:15px;line-height:20px;font-weight:${c.unread ? 600 : 500}">${c.name}</span></div>
+  ${c.unread ? '<div class="sr">Nieprzeczytana wiadomość:</div>' : ""}<div style="font-size:13px;line-height:16px;margin-top:3px"><span style="font-weight:${c.unread ? 600 : 400}">${c.text}</span><span> · </span><abbr aria-label="${c.age} temu"><span>${c.age}</span></abbr>${c.hint ? `<span> · </span><span>${c.hint}</span>` : ""}</div></div>
+  ${c.unread ? '<span style="position:absolute;right:20px;top:30px;width:12px;height:12px;border-radius:999px;background:rgb(90,167,255)"></span>' : ""}</a>`;
 export const rows = list => list.map(row).join("");

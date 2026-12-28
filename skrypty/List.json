@@ -2,9 +2,9 @@
   {
     "file": "layout.js",
     "name": "Układ na telefon",
-    "version": "1.1",
+    "version": "1.2",
     "when": "messages",
-    "changes": "Lista i czat sięgają do samego dołu i góry ekranu, bez pustego pasa. Przycisk M obok „Czaty” zamiast paska MENU MEK."
+    "changes": "Lista i czat sięgają do samego dołu ekranu, bez pustego pasa."
   },
   {
     "file": "ukryty.js",

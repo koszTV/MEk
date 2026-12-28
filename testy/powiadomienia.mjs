@@ -6,16 +6,16 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || "p
 const source = f => readFileSync(new URL("../skrypty/" + f, import.meta.url), "utf8").replaceAll("__MEK_TOKEN__", "T");
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 let count = 0;
-const A = { id: 100000, name: "Zofia Testowa", text: "Cześć", age: "5 min" }, B = { id: 100001, name: "Klub Wędkarski", text: "Bartek: jadę", age: "2 godz.", plain: true }, C = { id: 100002, name: "Zofia Testowa", text: "Ty: ok", age: "1 dzień" };
+const A = { id: 100000, name: "Zofia Testowa", text: "Cześć", age: "5 min" }, B = { id: 100001, name: "Klub Wędkarski", text: "Bartek: jadę", age: "2 godz.", plain: true, hint: "Odpowiedzieć?" }, C = { id: 100002, name: "Zofia Testowa", text: "Ty: ok", age: "1 dzień" };
 async function open(chats, { since = 0, chat = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 384, height: 707 } }), page = await context.newPage(), said = [];
   page.on("console", m => { const x = /^mek:T:(\w+) (.*)$/.exec(m.text()); if (x) said.push({ word: x[1], ...JSON.parse(x[2]) }); });
   page.on("pageerror", e => { throw e; });
-  const put = body => strona.page2(body.replace(/(<div role="grid"[^>]*>)[\s\S]*?<\/a><\/div>/, `$1${strona.rows(chats)}</div>`));
+  const put = body => strona.page2(body.replace(/(<div class="rows">)[\s\S]*?<\/a><\/div>/, `$1${strona.rows(chats)}</div>`));
   await page.route("**/*", r => r.fulfill({ contentType: "text/html; charset=utf-8", body: put(chat ? strona.chat2 : strona.list2) }));
   await page.goto(chat ? "https://www.facebook.com/messages/e2ee/t/100009/" : "https://www.facebook.com/messages/");
   await page.evaluate(source("ukryty.js")); await page.evaluate(source("powiadomienia.js").replace("__MEK_SINCE__", String(since))); await page.waitForTimeout(500);
-  return { page, said, set: async list => { await page.evaluate(h => { document.querySelector(".grid").innerHTML = h; }, strona.rows(list)); await page.waitForTimeout(1100); }, done: () => context.close() };
+  return { page, said, set: async list => { await page.evaluate(h => { document.querySelector(".rows").innerHTML = h; }, strona.rows(list)); await page.waitForTimeout(1100); }, done: () => context.close() };
 }
 const test = async (name, body) => { await body(); count++; console.log("OK", name); };
 const now = (c, text, age = "1 min") => ({ ...c, text, age, unread: true });
@@ -41,7 +41,7 @@ await test("dwie osoby o tej samej nazwie to dwa różne czaty", async () => {
 await test("własna wiadomość, „pisze…” i wyciszony czat nie dzwonią", async () => {
   const t = await open([A, B, C]);
   await t.set([now(A, "Ty: idę", "teraz"), B, C]); await t.set([now(B, "Bartek pisze…", "teraz"), A, C]);
-  await t.page.evaluate(h => { document.querySelector(".grid").innerHTML = h; document.querySelector(".grid a").insertAdjacentHTML("beforeend", '<svg aria-label="Wyciszono"></svg>'); }, strona.rows([now(C, "hej", "teraz")])); await t.page.waitForTimeout(1100);
+  await t.page.evaluate(h => { document.querySelector(".rows").innerHTML = h; document.querySelector(".rows a").insertAdjacentHTML("beforeend", '<svg aria-label="Wyciszono"></svg>'); }, strona.rows([now(C, "hej", "teraz")])); await t.page.waitForTimeout(1100);
   assert.deepEqual(t.said.filter(s => s.word === "news"), []); await t.done();
 });
 await test("przeczytane gdzie indziej usuwa powiadomienie", async () => {

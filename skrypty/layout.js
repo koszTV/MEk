@@ -26,10 +26,22 @@
   let why = "", cardNow = null, state = "", marked = [], blocked = "", said = "", undone = 0;
 
   const shown = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+  const side = () => [...document.querySelectorAll('[role="navigation"]')].find(n => n.querySelector(THREAD)) || null;
+  /** Mierzy listę bez naszych zmian. Inaczej wymuszona wysokość udawałaby, że zwinięta lista jest otwarta. */
+  const listOpen = () => {
+    const list = side(); if (!list) return false;
+    const mine = ["data-mek", "data-mek-full"].map(n => [n, root.getAttribute(n)]).filter(x => x[1] !== null);
+    for (const [n] of mine) root.removeAttribute(n);
+    const r = list.getBoundingClientRect();
+    for (const [n, v] of mine) root.setAttribute(n, v);
+    return r.width > innerWidth * 0.6 && r.height > innerHeight * 0.4;
+  };
   const kind = () => {
     if (location.hostname !== "www.facebook.com" || !/^\/messages(\/|$)/.test(location.pathname)) return "";
     if (document.querySelector('input[type="password"]')) return "";
-    return /^\/messages\/(e2ee\/)?t\/[^/]+/.test(location.pathname) ? "chat" : "list";
+    if (!/^\/messages\/(e2ee\/)?t\/[^/]+/.test(location.pathname)) return "list";
+    // Strzałka wstecz na stronie pokazuje listę, ale adres zostaje w czacie. Liczy się to, co widać.
+    return listOpen() ? "list" : "chat";
   };
   const tell = word => { if (word !== said) { said = word; say(word); } };
 
@@ -157,7 +169,12 @@
     return true;
   }
 
+  // Lista zwija się i rozwija samą zmianą stylu, której obserwator treści nie widzi.
+  let sized = null, sizedMain = null;
+  const sizes = new ResizeObserver(() => soon());
   function check() {
+    const list = side(), main = document.querySelector('[role="main"]');
+    if (list !== sized || main !== sizedMain) { sizes.disconnect(); sized = list; sizedMain = main; for (const e of [list, main]) if (e) sizes.observe(e); }
     const now = kind();
     if (!now) { if (state) { clear(); state = ""; } tell("off"); return; }
     if (!style.isConnected) (document.head || root).append(style);

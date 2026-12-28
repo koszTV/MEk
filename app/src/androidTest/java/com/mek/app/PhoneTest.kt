@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.RemoteInput
 import android.content.ContentValues
 import android.content.Intent
 import android.content.IntentFilter
@@ -132,7 +133,7 @@ class PhoneTest {
         var served: ByteArray? = null
         val store = PackStore(app, listOf(keys.public)) { served }
         store.restore()
-        assertEquals(listOf("layout.js", "ukryty.js", "powiadomienia.js", "raport.js"), store.active().scripts.map { it.file })
+        assertEquals(listOf("layout.js", "ukryty.js", "powiadomienia.js", "akcje.js", "raport.js"), store.active().scripts.map { it.file })
         assertNull("brak paczki na serwerze", store.check())
         served = envelope(10, apk, "/* nowy */")
         val found = store.check()!!
@@ -206,7 +207,93 @@ class PhoneTest {
         try { away() } finally { shell("cmd statusbar collapse"); app.getSharedPreferences("mek", 0).edit().putBoolean("listen", false).commit() }
     }
 
-    private fun away() {
+    /** Przyciski w powiadomieniach i połączenia, od prawdziwego powiadomienia do strony. */
+    @Test fun buttonsInNotifications() {
+        try { buttons() } finally { app.getSharedPreferences("mek_mute", 0).edit().clear().commit(); app.getSharedPreferences("mek", 0).edit().putBoolean("listen", false).commit() }
+    }
+
+    private fun note(id: String, kind: Int) = app.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.tag == id && it.id == kind }?.notification
+    private fun away(text: String, id: String = "100000", name: String = "Zofia Testowa") = "{id:$id,name:'$name',text:'$text',age:'teraz',unread:true}"
+
+    private fun buttons() {
+        for (name in listOf("CAMERA", "RECORD_AUDIO")) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$name")
+        listening()
+        shell("input keyevent KEYCODE_HOME")
+        until(20, "zejście z ekranu") { journal("zszedł z ekranu") }
+
+        // Odpowiedz: dokładnie jedna wiadomość, do właściwego czatu.
+        rows(away("Będziesz?"), klub)
+        until(15, "powiadomienie") { note("100000", Notifier.NEWS_ID) != null }
+        val answer = note("100000", Notifier.NEWS_ID)!!.actions
+        assertEquals(listOf("Odpowiedz", "Przeczytane", "Wycisz"), answer.map { it.title.toString() })
+        val typed = Intent()
+        RemoteInput.addResultsToIntent(answer[0].remoteInputs, typed, android.os.Bundle().apply { putCharSequence(Notifier.TEXT, "Będę o 18, zażółć") })
+        answer[0].actionIntent.send(app, 0, typed)
+        until(30, "wysłana odpowiedź") { js("sent.length") != "0" }
+        SystemClock.sleep(4000L)
+        assertEquals("\"100000|Będę o 18, zażółć\"", js("sent.map(s => s.join('|')).join(';')"))
+        assertTrue(Journal.read(app).joinToString("\n"), journal("odpowiedź z powiadomienia: wysłana"))
+        assertEquals("strona dalej wie, że nikt nie patrzy", "\"hidden\"", js("document.visibilityState"))
+
+        // Przeczytane.
+        rows(zofia, "{id:100001,name:'Klub Wędkarski',text:'Ola: hej',age:'teraz',unread:true,plain:true}")
+        until(15, "drugie powiadomienie") { note("100001", Notifier.NEWS_ID) != null }
+        note("100001", Notifier.NEWS_ID)!!.actions[1].actionIntent.send()
+        until(20, "przeczytane na stronie") { js("data.some(c => c.unread)") == "false" }
+        assertNull(note("100001", Notifier.NEWS_ID))
+
+        // Wycisz: tylko w MEK-u, tylko ten czat.
+        rows(away("Jeszcze jedno"), klub)
+        until(15, "powiadomienie do wyciszenia") { note("100000", Notifier.NEWS_ID) != null }
+        note("100000", Notifier.NEWS_ID)!!.actions[2].actionIntent.send()
+        until(10, "zniknięcie po wyciszeniu") { note("100000", Notifier.NEWS_ID) == null }
+        rows(away("Halo?"), klub); SystemClock.sleep(5000L)
+        assertNull("wyciszony czat", note("100000", Notifier.NEWS_ID))
+
+        // Połączenie: dzwonek, Odrzuć.
+        rows(zofia, klub)
+        js("ring('Klub Wędkarski')")
+        until(15, "dzwonek") { note("100001", Notifier.CALL_ID) != null }
+        val call = note("100001", Notifier.CALL_ID)!!
+        assertEquals(Notifier.CALLS, call.channelId); assertEquals(listOf("Odrzuć", "Odbierz"), call.actions.map { it.title.toString() })
+        assertTrue("dzwoni ciągle", call.flags and Notification.FLAG_INSISTENT != 0)
+        SystemClock.sleep(1500L); picture("dzwonek")
+        call.actions[0].actionIntent.send()
+        until(10, "odrzucone na stronie") { js("calls.join()") == "\"nie\"" }
+        until(5, "cisza po odrzuceniu") { note("100001", Notifier.CALL_ID) == null }
+        SystemClock.sleep(9000L)
+
+        // Nikt nie odebrał: zostaje ślad.
+        js("ring('Klub Wędkarski')"); until(15, "drugi dzwonek") { note("100001", Notifier.CALL_ID) != null }
+        js("hang()")
+        until(15, "nieodebrane") { note("100001", Notifier.CALL_ID) == null && lines(note("100001", Notifier.NEWS_ID))?.last() == "📞 Nieodebrane połączenie" }
+        SystemClock.sleep(9000L)
+
+        // Odbierz: okno wraca na ekran, a skrypt naciska „Zaakceptuj”.
+        js("window.marker = 'lista'; ring('Klub Wędkarski')"); until(15, "trzeci dzwonek") { note("100001", Notifier.CALL_ID) != null }
+        shell("am start -n ${app.packageName}/com.mek.app.MainActivity --es ${Notifier.ANSWER} obce-haslo")
+        until(20, "okno na ekranie") { var v = false; main { v = Page.visible }; v }
+        SystemClock.sleep(3000L)
+        assertEquals("obca aplikacja nie odbierze połączenia", "\"nie\"", js("calls.join()"))
+        main { Page.answer() }
+        until(15, "odebrane na stronie") { js("calls.join()") == "\"nie,tak\"" }
+
+        // Rozmowa w osobnym oknie, a lista zostaje pod spodem.
+        js("window.open('https://www.facebook.com/groupcall/ROOM:1/')")
+        until(30, "okno rozmowy") { var t = false; main { t = Page.talking }; t }
+        SystemClock.sleep(3000L); picture("rozmowa")
+        assertEquals("\"lista\"", js("window.marker"))
+        assertTrue(find("‹ Lista rozmów") != null)
+        main { Page.endCall() }
+        until(10, "zamknięte okno rozmowy") { find("‹ Lista rozmów") == null }
+        assertEquals("\"lista\"", js("window.marker"))
+        assertTrue(journal("okno rozmowy zamknięte"))
+        Journal.read(app).takeLast(30).forEach { log("dziennik: $it") }
+        main { ListenService.enable(app, false); activity.finish() }
+        cookie("c_user=; Domain=.facebook.com; Path=/; Secure; Max-Age=0")
+    }
+
+    private fun listening() {
         instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
         app.getSharedPreferences("mek_seen", 0).edit().clear().commit()
         open()
@@ -220,6 +307,10 @@ class PhoneTest {
         show("nowe.html", "https://www.facebook.com/messages/")
         rows(zofia, klub)
         until(20, "skrypt powiadomień") { js("!!window.__mekNews && window.__mekNews.scan() > 1e12") == "true" }
+    }
+
+    private fun away() {
+        listening()
         js("window.marker = 'ta sama strona'")
 
         // Przy otwartym oknie nic nie dzwoni.

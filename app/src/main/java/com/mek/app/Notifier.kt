@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -16,10 +17,13 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,7 +32,8 @@ import java.util.concurrent.Executors
 
 /** Powiadomienia o wiadomościach: jedno na czat, bez powtórek. Treść zostaje na telefonie. */
 internal class Notifier(private val context: Context) {
-    private class Chat(val id: String, var path: String, var name: String) { val lines = ArrayList<Pair<String, Long>>(); var face: Bitmap? = null; var faceUrl = "" }
+    private class Line(var text: String, val time: Long, val mine: Boolean)
+    private class Chat(val id: String, var path: String, var name: String) { val lines = ArrayList<Line>(); var face: Bitmap? = null; var faceUrl = "" }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val chats = LinkedHashMap<String, Chat>()
@@ -39,6 +44,11 @@ internal class Notifier(private val context: Context) {
     init {
         manager.createNotificationChannel(NotificationChannel(NEWS, "Wiadomości", NotificationManager.IMPORTANCE_HIGH).apply { description = "Nowe wiadomości z Messengera" })
         manager.createNotificationChannel(NotificationChannel(QUIET, "Nasłuch w tle", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+        manager.createNotificationChannel(NotificationChannel(CALLS, "Połączenia", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Dzwonek, gdy ktoś dzwoni na Messengerze"
+            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            enableVibration(true); vibrationPattern = longArrayOf(0, 900, 700)
+        })
         manager.deleteNotificationChannel("mek_trial")
     }
 
@@ -47,24 +57,146 @@ internal class Notifier(private val context: Context) {
         val id = data.optString("id"); val path = data.optString("path")
         val name = data.optString("name").trim().take(100); val text = data.optString("text").trim().take(500).ifEmpty { "Nowa wiadomość" }
         if (!Site.isChat(path) || !Site.sameChat(path, "/messages/t/$id") || name.isEmpty()) return false
+        if (muted(id)) return false
+        if (data.optBoolean("call")) { ring(id, path, name, data.optString("face")); return true }
         val mark = digest("$id\n$text")
         if (last.getString(id, null) == mark && !data.optBoolean("again")) return false
         val edit = last.edit()
         if (last.all.size > 150) edit.clear()
         edit.putString(id, mark).apply()
+        val chat = chat(id, path, name)
+        add(chat, text, false)
+        post(chat, false)
+        face(chat, data.optString("face")) { if (showing(id)) post(chat, true) }
+        return true
+    }
+
+    private fun chat(id: String, path: String, name: String): Chat {
         val chat = chats.remove(id) ?: Chat(id, path, name)
         chats[id] = chat // najświeższy na końcu
         while (chats.size > 40) chats.remove(chats.keys.first())
         chat.path = path; chat.name = name
-        chat.lines.add(text to System.currentTimeMillis())
+        return chat
+    }
+
+    private fun add(chat: Chat, text: String, mine: Boolean) = Line(text, System.currentTimeMillis(), mine).also {
+        chat.lines.add(it)
         while (chat.lines.size > 6) chat.lines.removeAt(0)
-        post(chat, false)
-        val url = data.optString("face")
+    }
+
+    private fun face(chat: Chat, url: String, then: () -> Unit) {
         if (mayLoad(url) && url != chat.faceUrl) loader.execute {
             val face = load(url) ?: return@execute
-            main.post { chat.face = face; chat.faceUrl = url; if (showing(id)) post(chat, true) }
+            main.post { chat.face = face; chat.faceUrl = url; then() }
         }
-        return true
+    }
+
+    // ---- przyciski ----
+
+    private fun extras(intent: Intent, chat: Chat) = intent.setData(Uri.fromParts("mek-chat", chat.id, null)).putExtra("id", chat.id).putExtra("path", chat.path).putExtra("name", chat.name)
+
+    private fun action(what: String, label: String, chat: Chat, input: RemoteInput? = null): Notification.Action {
+        // Android dopisuje do tego zamiaru wpisany tekst, dlatego tylko „Odpowiedz” może być zmieniany.
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (input != null && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (input != null) 0 else PendingIntent.FLAG_IMMUTABLE
+        val intent = PendingIntent.getBroadcast(context, 0, extras(Intent(context, ActionReceiver::class.java).setAction(what), chat), flags)
+        return Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_status), label, intent).apply {
+            if (input != null) { addRemoteInput(input); setAllowGeneratedReplies(true) }
+            if (Build.VERSION.SDK_INT >= 28) setSemanticAction(when (what) {
+                REPLY -> Notification.Action.SEMANTIC_ACTION_REPLY; READ -> Notification.Action.SEMANTIC_ACTION_MARK_AS_READ
+                MUTE -> Notification.Action.SEMANTIC_ACTION_MUTE; else -> Notification.Action.SEMANTIC_ACTION_NONE
+            })
+        }.build()
+    }
+
+    /** Wysyła tylko to, co wpisałeś, do czatu o tym identyfikatorze. Nigdy nie próbuje drugi raz sam, żeby nie wysłać podwójnie. */
+    fun reply(id: String, path: String, name: String, text: String) {
+        if (text.isEmpty()) return
+        val chat = chat(id, path, name)
+        val line = add(chat, "⏳ $text", true)
+        post(chat, true)
+        Page.act("reply", id, path, name, text) { ok, why ->
+            Journal.add(context, "odpowiedź z powiadomienia: ${if (ok) "wysłana" else "niewysłana ($why)"}")
+            line.text = if (ok) text else (if (why == "niepewne") "⚠ Bez potwierdzenia, sprawdź czat: " else "⚠ Nie wysłano: ") + text
+            if (!ok) add(chat, reason(why), false)
+            // Udana odpowiedź zwykle od razu usuwa powiadomienie, bo czat staje się przeczytany.
+            if (!ok || showing(id)) post(chat, ok)
+        }
+    }
+
+    private fun reason(why: String) = when (why) {
+        "szkic" -> "W tym czacie masz zaczętą inną wiadomość. Otwórz go i dokończ."
+        "czat" -> "Nie udało się pewnie otworzyć tego czatu."
+        "zablokowane" -> "Messenger czeka na PIN albo hasło."
+        "niepewne" -> "Strona nie potwierdziła wysłania."
+        "czas", "strona" -> "Strona nie odpowiedziała. Dotknij, aby otworzyć czat."
+        else -> "Coś poszło nie tak. Dotknij, aby otworzyć czat."
+    }
+
+    fun markRead(id: String, path: String, name: String) {
+        read(id)
+        Page.act("read", id, path, name, "") { ok, why -> Journal.add(context, "przeczytane z powiadomienia: ${if (ok) "tak" else "nie ($why)"}") }
+    }
+
+    private val mutes = context.getSharedPreferences("mek_mute", Context.MODE_PRIVATE)
+    private fun muted(id: String) = mutes.getLong(id, 0L) > System.currentTimeMillis()
+    fun mutedCount() = mutes.all.values.count { (it as? Long ?: 0L) > System.currentTimeMillis() }
+    fun unmuteAll() = mutes.edit().clear().apply()
+
+    /** Wycisza czat w MEK-u, nie na Facebooku. */
+    fun mute(id: String) {
+        val edit = mutes.edit()
+        mutes.all.forEach { (key, until) -> if ((until as? Long ?: 0L) < System.currentTimeMillis()) edit.remove(key) }
+        edit.putLong(id, System.currentTimeMillis() + 8 * 3_600_000L).apply()
+        read(id); hush(id, false)
+        Journal.add(context, "czat wyciszony na 8 godzin")
+        Toast.makeText(context, "MEK wyciszył ten czat na 8 godzin", Toast.LENGTH_LONG).show()
+    }
+
+    // ---- połączenia ----
+
+    /** Okno MEK-a może otworzyć każda aplikacja, ale odebrać połączenie tylko nasze powiadomienie. */
+    private val secret = java.util.UUID.randomUUID().toString()
+    fun mayAnswer(key: String?) = key == secret
+
+    private var ringing: Chat? = null
+    private val ringOut = Runnable { ringing?.let { hush(it.id, true) } }
+
+    private fun ring(id: String, path: String, name: String, url: String) {
+        val chat = chat(id, path, name)
+        ringing?.let { if (it.id != id) hush(it.id, true) }
+        ringing = chat
+        postCall(chat)
+        face(chat, url) { if (ringing === chat) postCall(chat) }
+        main.removeCallbacks(ringOut); main.postDelayed(ringOut, 60_000L)
+    }
+
+    private fun postCall(chat: Chat) {
+        fun open(answer: Boolean) = PendingIntent.getActivity(context, if (answer) 2 else 1, extras(Intent(context, MainActivity::class.java), chat).apply { if (answer) putExtra(ANSWER, secret) }
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val icon = Icon.createWithResource(context, R.drawable.ic_status)
+        val note = Notification.Builder(context, CALLS).setSmallIcon(R.drawable.ic_status).setColor(0xFFFFB454.toInt()).setGroup("rozmowa")
+            .setLargeIcon(chat.face ?: initials(chat.name)).setContentTitle(chat.name).setContentText("Dzwoni do Ciebie").setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open(false)).setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(action(DECLINE, "Odrzuć", chat)).addAction(Notification.Action.Builder(icon, "Odbierz", open(true)).build()).build()
+        note.flags = note.flags or Notification.FLAG_INSISTENT // dzwoni, dopóki nie odbierzesz albo strona nie zamilknie
+        manager.notify(chat.id, CALL_ID, note)
+    }
+
+    /** Koniec dzwonienia. [missed]: nikt nie odebrał, więc zostaje ślad. */
+    fun hush(id: String, missed: Boolean) {
+        val chat = ringing?.takeIf { it.id == id } ?: return
+        ringing = null
+        main.removeCallbacks(ringOut)
+        manager.cancel(id, CALL_ID)
+        if (missed && !Page.visible) { add(chat, "📞 Nieodebrane połączenie", false); post(chat, true) }
+    }
+
+    /** Okno MEK-a jest na ekranie: strona sama pokazuje połączenie. */
+    fun quiet() { ringing?.let { hush(it.id, false) } }
+
+    fun decline(id: String) {
+        hush(id, false)
+        Page.press("decline") { if (!it) Toast.makeText(context, "Nie udało się odrzucić. Połączenie mogło się skończyć.", Toast.LENGTH_LONG).show(); Journal.add(context, "odrzucenie połączenia: ${if (it) "tak" else "nie"}") }
     }
 
     private fun showing(id: String) = runCatching { manager.activeNotifications.any { it.tag == id } }.getOrDefault(false)
@@ -73,13 +205,15 @@ internal class Notifier(private val context: Context) {
         val face = chat.face ?: initials(chat.name)
         val style = if (Build.VERSION.SDK_INT >= 28) Notification.MessagingStyle(Person.Builder().setName("Ty").build()).also { s ->
             val person = Person.Builder().setName(chat.name).setKey(chat.id).setIcon(Icon.createWithBitmap(face)).build()
-            chat.lines.forEach { (text, time) -> s.addMessage(text, time, person) }
-        } else @Suppress("DEPRECATION") Notification.MessagingStyle("Ty").also { s -> chat.lines.forEach { (text, time) -> s.addMessage(text, time, chat.name) } }
+            chat.lines.forEach { s.addMessage(it.text, it.time, if (it.mine) null else person) }
+        } else @Suppress("DEPRECATION") Notification.MessagingStyle("Ty").also { s -> chat.lines.forEach { s.addMessage(it.text, it.time, if (it.mine) null else chat.name) } }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
             .setData(Uri.fromParts("mek-chat", chat.id, null)).putExtra(CHAT, chat.path).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        manager.notify(chat.id, NEWS_ID, base().setGroup("czat-${chat.id}").setLargeIcon(face).setContentTitle(chat.name).setContentText(chat.lines.last().first).setStyle(style)
-            .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setWhen(chat.lines.last().second).setShowWhen(true)
+        manager.notify(chat.id, NEWS_ID, base().setGroup("czat-${chat.id}").setLargeIcon(face).setContentTitle(chat.name).setContentText(chat.lines.last().text).setStyle(style)
+            .setContentIntent(open).setAutoCancel(true).setCategory(Notification.CATEGORY_MESSAGE).setWhen(chat.lines.last().time).setShowWhen(true)
+            .addAction(action(REPLY, "Odpowiedz", chat, RemoteInput.Builder(TEXT).setLabel("Odpowiedź").build()))
+            .addAction(action(READ, "Przeczytane", chat)).addAction(action(MUTE, "Wycisz", chat))
             .setOnlyAlertOnce(silent).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(base().setContentTitle("MEK").setContentText("Nowa wiadomość").build()).build())
     }
 
@@ -105,6 +239,14 @@ internal class Notifier(private val context: Context) {
         const val NEWS = "mek_messages"
         const val QUIET = "mek_listen"
         const val CHAT = "mek.chat"
+        const val CALLS = "mek_calls"
+        const val ANSWER = "mek.answer"
+        const val TEXT = "text"
+        const val REPLY = "com.mek.app.REPLY"
+        const val READ = "com.mek.app.READ"
+        const val MUTE = "com.mek.app.MUTE"
+        const val DECLINE = "com.mek.app.DECLINE"
+        const val CALL_ID = 20
         const val NEWS_ID = 10
         const val UNKNOWN = 11
         const val SIGN_IN = 12

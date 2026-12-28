@@ -51,3 +51,21 @@ export const row = c => `<a role="link" aria-current="false" href="/messages/${c
   ${c.unread ? '<div class="sr">Nieprzeczytana wiadomość:</div>' : ""}<div style="font-size:13px;line-height:16px;margin-top:3px"><span style="font-weight:${c.unread ? 600 : 400}">${c.text}</span><span> · </span><abbr aria-label="${c.age} temu"><span>${c.age}</span></abbr>${c.hint ? `<span> · </span><span>${c.hint}</span>` : ""}</div></div>
   ${c.unread ? '<span style="position:absolute;right:20px;top:30px;width:12px;height:12px;border-radius:999px;background:rgb(90,167,255)"></span>' : ""}</a>`;
 export const rows = list => list.map(row).join("");
+
+/** Zachowanie strony: otwieranie czatu, wysyłanie, menu wiersza i połączenie. Działa w przeglądarce, więc bez zewnętrznych nazw. */
+export const life = `
+window.sent = []; window.calls = [];
+window.setRows = l => { window.data = l; document.querySelector(".rows").innerHTML = l.map(c => '<div style="position:relative">' + row(c) + '<div role="button" aria-label="Więcej opcji dla ' + c.name + '" class="ic" style="position:absolute;right:4px;top:18px;opacity:0"></div></div>').join(""); };
+const chatView = c => '<div role="main" class="z col main" style="position:absolute;inset:0;width:12px;overflow:hidden"><div role="region" class="write"><div role="textbox" contenteditable="true" aria-label="Napisz do ' + c.name + '" data-id="' + c.id + '"></div><div role="button" class="ic" aria-label="Wyślij kciuk w górę" onclick="sent.push([&quot;KCIUK&quot;])"></div><div role="button" class="ic" aria-label="Naciśnij Enter, aby wysłać" onclick="const f = this.parentElement.querySelector(&quot;[role=textbox]&quot;); sent.push([f.dataset.id, f.innerText]); f.textContent = &quot;&quot;"></div></div></div>';
+window.mount = path => { const id = (/t\\/(\\d+)/.exec(path) || [])[1], c = data.find(x => String(x.id) === id); document.querySelector("[role=main]")?.remove(); if (c) document.getElementById("app").insertAdjacentHTML("beforeend", chatView(c)); };
+document.addEventListener("click", e => {
+  const a = e.target.closest("a"), more = e.target.closest('[aria-label^="Więcej opcji"]'), item = e.target.closest("[role=menuitem]");
+  if (a) { e.preventDefault(); window.opened = a.getAttribute("href"); history.pushState(0, "", opened); setTimeout(() => mount(location.pathname), window.slow || 500); }
+  if (more) { const i = [...document.querySelectorAll('[aria-label^="Więcej opcji"]')].indexOf(more); document.body.insertAdjacentHTML("beforeend", '<div role="menu"><div role="menuitem" data-i="' + i + '">Oznacz jako przeczytane</div><div role="menuitem">Usuń czat</div></div>'); }
+  if (item) { if (item.dataset.i) { data[+item.dataset.i].unread = false; setRows(data); } else sent.push(["USUNIĘTO"]); document.querySelector("[role=menu]").remove(); }
+});
+addEventListener("popstate", () => mount(location.pathname));
+window.ring = name => { window.ringer = setInterval(() => { document.title = document.title === "Messenger" ? "Dzwoni " + name : "Messenger"; }, 700);
+  document.body.insertAdjacentHTML("beforeend", '<div id="ring" role="dialog" aria-label="Połączenie przychodzące" style="position:fixed;top:80px"><h2>' + name + ' dzwoni do Ciebie</h2><div role="button" aria-label="Zamknij" class="ic"></div><div role="button" aria-label="Odrzuć" class="ic" onclick="calls.push(&quot;nie&quot;); hang()"></div><div role="button" aria-label="Zaakceptuj" class="ic" onclick="calls.push(&quot;tak&quot;); hang()"></div></div>'); };
+window.hang = () => { clearInterval(ringer); document.title = "Messenger"; document.getElementById("ring")?.remove(); };
+`;

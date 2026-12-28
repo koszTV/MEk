@@ -109,6 +109,14 @@ await test("gdy pełna wysokość by coś ucięła, zostaje samo schowanie paska
   html = strona.page2; const t = await open(LIST, html(strona.list2, ".gridbox{flex:none;height:458px}")); await t.run();
   const s = await t.status(); assert.equal(s.full, false); assert.equal(s.why, "inside"); assert.equal(s.undone, 0); assert.equal((await box(t.page, ".card")).x, 0); await t.done();
 });
+await test("strzałka wstecz na stronie: adres zostaje w czacie, a widać listę", async () => {
+  const t = await open(CHAT, html(strona.chat2)); await t.run(); assert.equal((await t.status()).state, "chat");
+  // Facebook zmienia tu tylko style, bez dokładania elementów.
+  await t.page.evaluate(() => { const n = document.querySelector("[role=navigation].card"); n.style.cssText = ""; const m = document.querySelector("[role=main]"); m.style.cssText = "width:12px;flex:none;overflow:hidden"; }); await t.page.waitForTimeout(700);
+  const s = await t.status(); assert.equal(s.state, "list"); assert.equal(s.full, true); const c = await box(t.page, "[role=navigation].card"); assert.deepEqual([c.x, c.y, c.height], [0, 0, 707]);
+  await t.page.evaluate(() => { document.querySelector("[role=navigation].card").style.cssText = "position:absolute;height:0;width:300px"; document.querySelector("[role=main]").style.cssText = ""; }); await t.page.waitForTimeout(700);
+  assert.equal((await t.status()).state, "chat"); await t.done();
+});
 await test("krótka lista też wypełnia ekran", async () => {
   const t = await open(LIST, html(strona.list2.replace(/(<a role="link" href="\/messages\/e2ee[\s\S]*?<\/a>){12}/, m => m.split("</a>").slice(0, 3).join("</a>") + "</a>"))); await t.run();
   assert.equal(await t.page.locator(".rows a").count(), 3); assert.equal((await t.status()).full, true); await t.done();

@@ -41,6 +41,9 @@ internal object Site {
 
     private val CHAT = Regex("/messages/(?:e2ee/)?t/(\\d{1,25})/?")
 
+    /** Okno rozmowy głosowej lub wideo. */
+    fun isCall(path: String?) = path != null && (path == "/groupcall" || path.startsWith("/groupcall/"))
+
     fun isChat(path: String?) = path != null && CHAT.matches(path)
 
     /** Ten sam identyfikator, także gdy jeden adres jest szyfrowany, a drugi nie. */

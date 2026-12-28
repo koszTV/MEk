@@ -43,6 +43,11 @@ class SiteTest {
         assertFalse(Site.sameChat(null, null))
     }
 
+    @Test fun onlyGroupcallIsACallWindow() {
+        assertTrue(Site.isCall("/groupcall/ROOM:1/")); assertTrue(Site.isCall("/groupcall"))
+        for (other in listOf("/messages/t/1", "/groupcallx", "/", null)) assertFalse("$other", Site.isCall(other))
+    }
+
     @Test fun picturesOnlyFromFacebookServers() {
         assertTrue(Notifier.mayLoad("https://scontent-waw2-1.xx.fbcdn.net/v/t1.jpg?x=1"))
         for (bad in listOf("", "http://scontent.fbcdn.net/a", "https://fbcdn.net.evil.pl/a.jpg", "https://evil.pl/fbcdn.net", "https://a@scontent.fbcdn.net/a", "https://scontent.fbcdn.net:8443/a")) assertFalse(bad, Notifier.mayLoad(bad))

@@ -89,7 +89,7 @@ const M = { ...C, name: "Marek Próbny" };
 await test("połączenie z tytułu dzwoni raz, z nazwą i właściwym czatem", async () => {
   const t = await open([A, B, M]); await hide(t);
   await flash(t, "Marek Próbny dzwoni do Ciebie", 6);
-  assert.deepEqual(news(t).map(s => [s.id, s.name, s.text]), [["100002", "Marek Próbny", "📞 Marek Próbny dzwoni do Ciebie"]]);
+  assert.deepEqual(news(t).map(s => [s.id, s.name, s.text]), [["100002", "Marek Próbny", "Dzwoni do Ciebie"]]);
   await t.set([{ ...M, text: "Nieodebrane połączenie od: Marek", age: "teraz" }, A, B]);
   assert.equal(news(t).length, 1); await t.done();
 });
@@ -105,7 +105,7 @@ await test("nieodebrane połączenie na liście, gdy tytuł nic nie powiedział"
 await test("okno połączenia: powiadamia, niczego nie klika, raport bez nazwiska", async () => {
   const t = await open([A, B, M]); await hide(t);
   await t.page.evaluate(() => { window.hits = 0; const d = document.createElement("div"); d.setAttribute("role", "dialog"); d.innerHTML = '<h2>Marek Próbny</h2><span>dzwoni do Ciebie</span><div role="button" aria-label="Odbierz połączenie"></div><div role="button" aria-label="Odrzuć połączenie"></div>'; d.onclick = () => hits++; document.body.append(d); });
-  await t.page.waitForTimeout(1500); assert.deepEqual(news(t).map(s => [s.id, s.text]), [["100002", "📞 Dzwoni do Ciebie"]]); assert.equal(await t.page.evaluate(() => hits), 0);
+  await t.page.waitForTimeout(1500); assert.deepEqual(news(t).map(s => [s.id, s.text]), [["100002", "Dzwoni do Ciebie"]]); assert.equal(await t.page.evaluate(() => hits), 0);
   const text = await t.page.evaluate(source("raport.js")); assert.match(text, /okno połączenia[\s\S]*Odbierz połączenie/); assert.ok(!/Marek|Próbny/.test(text)); await t.done();
 });
 await test("wiadomość z tytułu: lista ma pierwszeństwo, tytuł ratuje, gdy lista milczy", async () => {

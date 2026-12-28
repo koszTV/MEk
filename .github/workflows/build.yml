@@ -48,6 +48,8 @@ jobs:
           cat uklad.txt
           CHROME="$(command -v google-chrome)" node testy/powiadomienia.mjs > pow.txt 2>&1 || { cat pow.txt; echo "::error::$(tail -c 1500 pow.txt | tr '\n' ' ')"; exit 1; }
           cat pow.txt
+          CHROME="$(command -v google-chrome)" node testy/akcje.mjs > akcje.txt 2>&1 || { cat akcje.txt; echo "::error::$(tail -c 1500 akcje.txt | tr '\n' ' ')"; exit 1; }
+          cat akcje.txt
           node testy/strony.mjs app/src/androidTest/assets
       - name: Testy kodu i APK
         run: |
@@ -69,7 +71,7 @@ jobs:
   phone:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

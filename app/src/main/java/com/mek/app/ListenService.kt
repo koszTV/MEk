@@ -25,9 +25,8 @@ class ListenService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { enable(this, false); return START_NOT_STICKY }
         Page.ready(this, false)
-        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         try {
-            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, notification(), type) else startForeground(ID, notification())
+            foreground(false)
         } catch (e: Exception) {
             Journal.add(this, "Android nie pozwolił wznowić nasłuchu")
             if (enabled(this)) Page.notifier.stopped()
@@ -42,7 +41,21 @@ class ListenService : Service() {
         return START_STICKY
     }
 
+    private var talking = false
+
+    /** W trakcie rozmowy usługa używa też mikrofonu, inaczej Android wycisza Cię po zejściu z MEK-a. */
+    private fun foreground(call: Boolean) {
+        if (Build.VERSION.SDK_INT < 29) return startForeground(ID, notification())
+        var type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        if (call && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        startForeground(ID, notification(), type)
+        talking = call
+    }
+
     private fun refresh() {
+        val call = Page.talking && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        // Mikrofon wolno dołączyć tylko wtedy, gdy okno jest na ekranie.
+        if (call != talking && (Page.visible || !call)) runCatching { foreground(call) }.onFailure { Journal.add(this, "Android nie dał mikrofonu w tle") }
         // Procesor może spać, gdy patrzysz na ekran MEK-a, ale nie wtedy, gdy mamy nasłuchiwać.
         val needed = enabled(this) && !Page.visible
         if (needed && wake == null) wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MEK:nasluch").apply { setReferenceCounted(false); acquire() }
@@ -118,5 +131,22 @@ class StartReceiver : BroadcastReceiver() {
             else -> return
         }
         ListenService.start(context.applicationContext, why)
+    }
+}
+
+/** Przyciski z powiadomień: Odpowiedz, Przeczytane, Wycisz, Odrzuć. */
+class ActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getStringExtra("id") ?: return
+        val path = intent.getStringExtra("path") ?: return
+        val name = intent.getStringExtra("name") ?: return
+        if (!Site.isChat(path) || !Site.sameChat(path, "/messages/t/$id")) return
+        Page.ready(context, true)
+        when (intent.action) {
+            Notifier.REPLY -> Page.notifier.reply(id, path, name, android.app.RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.TEXT)?.toString().orEmpty().trim().take(2000))
+            Notifier.READ -> Page.notifier.markRead(id, path, name)
+            Notifier.MUTE -> Page.notifier.mute(id)
+            Notifier.DECLINE -> Page.notifier.decline(id)
+        }
     }
 }

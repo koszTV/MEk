@@ -11,6 +11,7 @@ import android.net.Network
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Message
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -56,6 +57,8 @@ internal object Page {
         fun record(request: PermissionRequest)
         fun recordCanceled(request: PermissionRequest)
         fun say(text: String)
+        /** Okno rozmowy głosowej lub wideo nad listą. Null: rozmowa skończona. */
+        fun call(view: WebView?)
     }
 
     private lateinit var app: Context
@@ -73,18 +76,28 @@ internal object Page {
     private var unread = 0
     private var answered = 0L
     private var newsAt = 0L
+    private var call: PageView? = null
+    private var inCall = false
+    val talking get() = inCall
     private var goneAt = 0L
     private var startedAt = 0L
     private var failures = 0
     private var broken: String? = null // adres, który się nie wczytał
     private var brokenAt = -10_000L
     private var deaf = 0
+    private var awayAt = 0L
+    private var worst = 0L
     private var wanted: String? = null
     private val prefs get() = app.getSharedPreferences("mek", Context.MODE_PRIVATE)
 
     var layout: Boolean
         get() = prefs.getBoolean("layout", true)
         set(value) = prefs.edit().putBoolean("layout", value).apply()
+
+    /** Rozmowy w osobnym oknie, jak w zwykłej przeglądarce. Wyłączenie wraca do zachowania z 0.3. */
+    var callWindow: Boolean
+        get() = prefs.getBoolean("callWindow", true)
+        set(value) { prefs.edit().putBoolean("callWindow", value).apply(); view?.settings?.setSupportMultipleWindows(value) }
 
     fun note(text: String) = Journal.add(app, (if (visible) "" else "[w tle] ") + text)
 
@@ -130,6 +143,7 @@ internal object Page {
         (page.parent as? ViewGroup)?.removeView(page)
         (page.context as MutableContextWrapper).baseContext = owner.activity
         owner.place(page)
+        call?.let { (it.context as MutableContextWrapper).baseContext = owner.activity; if (inCall) owner.call(it) }
         show(page.url)
         syncBar()
     }
@@ -138,6 +152,7 @@ internal object Page {
     fun detach(owner: Screen, keep: Boolean) {
         if (screen !== owner) return
         screen = null
+        call?.let { (it.parent as? ViewGroup)?.removeView(it); (it.context as MutableContextWrapper).baseContext = app }
         val page = view ?: return
         (page.parent as? ViewGroup)?.removeView(page)
         (page.context as MutableContextWrapper).baseContext = app
@@ -147,14 +162,24 @@ internal object Page {
     fun close() {
         handler.removeCallbacksAndMessages(null)
         broken = null; deaf = 0
+        endCall()
+        job?.let { job = null; it.done(false, "strona") }
         view?.destroy()
         view = null
     }
 
     fun seen(now: Boolean) {
         if (now == visible) return
-        if (now) { visible = true; if (away) note("wrócił na ekran"); hide(false); openWanted(); retrySoon() }
-        else { CookieManager.getInstance().flush(); note("zszedł z ekranu"); visible = false; away = true; hide(true) }
+        if (now) {
+            visible = true
+            if (away) note("wrócił na ekran")
+            if (away && ListenService.enabled(app)) {
+                val t = SystemClock.elapsedRealtime()
+                note("nasłuch w tle: ${(t - awayAt) / 60_000L} min, najdłuższa cisza strony ${maxOf(worst, t - maxOf(answered, awayAt)) / 1000L} s")
+            }
+            notifier.quiet(); hide(false); openWanted(); retrySoon()
+        }
+        else { CookieManager.getInstance().flush(); note("zszedł z ekranu"); visible = false; away = true; awayAt = SystemClock.elapsedRealtime(); worst = 0L; hide(true) }
         ListenService.sync()
     }
 
@@ -181,6 +206,8 @@ internal object Page {
             setSupportZoom(true); builtInZoomControls = true; displayZoomControls = false
             useWideViewPort = false
             loadWithOverviewMode = false
+            javaScriptCanOpenWindowsAutomatically = true // przycisk Odbierz naciska skrypt, a rozmowa otwiera okno
+            setSupportMultipleWindows(callWindow)
             userAgentString = Site.desktopAgent(WebSettings.getDefaultUserAgent(app))
         }
         page.setDownloadListener { _, _, _, _, _ ->
@@ -201,7 +228,8 @@ internal object Page {
                 runCatching { window.activity.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
             } else {
                 note("strona chciała otworzyć inną aplikację (${uri.scheme.orEmpty().take(20)})")
-                window.say("Strona odsyła do innej aplikacji. Zapisałem to w dzienniku.")
+                // Przy połączeniach Facebook zawsze próbuje najpierw oficjalnej aplikacji. To nic nie psuje.
+                if (!uri.scheme.orEmpty().startsWith("fb") && uri.scheme != "intent") window.say("Strona odsyła do innej aplikacji. Zapisałem to w dzienniku.")
             }
             return true
         }
@@ -271,6 +299,13 @@ internal object Page {
             if (count > unread && !visible && ListenService.enabled(app) && SystemClock.elapsedRealtime() - startedAt > 60_000L) doubleCheck()
             unread = count
         }
+
+        override fun onCreateWindow(from: WebView, isDialog: Boolean, isUserGesture: Boolean, result: Message): Boolean {
+            if (from !== view || !visible) return false
+            return newWindow(result)
+        }
+
+        override fun onCloseWindow(window: WebView) { if (window === call) endCall() }
 
         override fun onShowFileChooser(from: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) =
             screen?.files(callback, params) ?: false
@@ -395,15 +430,129 @@ internal object Page {
                     else -> "wycofany w czacie"
                 })
             }
+            "done" -> {
+                val data = runCatching { JSONObject(message.substringAfter(' ')) }.getOrNull() ?: return
+                val now = job?.takeIf { it.key == data.optString("job") } ?: return
+                finish(now, data.optBoolean("ok"), data.optString("why"))
+            }
+            "hush" -> runCatching { JSONObject(message.substringAfter(' ')) }.getOrNull()?.let { notifier.hush(it.optString("id"), true) }
             "news", "read" -> {
                 val data = runCatching { JSONObject(message.substringAfter(' ')) }.getOrNull() ?: return
                 if (!mayAddOn() || !ListenService.enabled(app)) return
                 if (word == "read") return notifier.read(data.optString("id"))
                 newsAt = SystemClock.elapsedRealtime()
                 if (visible) return // właśnie patrzysz na rozmowy
-                if (notifier.news(data)) note("powiadomienie o nowej wiadomości")
+                if (notifier.news(data)) note(if (data.optBoolean("call")) "powiadomienie o połączeniu" else "powiadomienie o nowej wiadomości")
             }
         }
+    }
+
+    // ---- okno rozmowy ----
+
+    private fun newWindow(result: Message): Boolean {
+        endCall()
+        val window = PageView(app)
+        screen?.let { (window.context as MutableContextWrapper).baseContext = it.activity }
+        call = window
+        configure(window)
+        window.awake = true
+        window.settings.setSupportMultipleWindows(false)
+        window.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(from: WebView, request: WebResourceRequest) = request.isForMainFrame && route(from, request.url)
+            override fun onPageStarted(from: WebView, url: String?, favicon: Bitmap?) { url?.let { route(from, Uri.parse(it)) } }
+            override fun onRenderProcessGone(from: WebView, detail: RenderProcessGoneDetail): Boolean { if (from === call) endCall(); return true }
+        }
+        (result.obj as WebView.WebViewTransport).webView = window
+        result.sendToTarget()
+        return true
+    }
+
+    /** Nowe okno zostaje tylko dla rozmowy. Inne strony Facebooka wracają do głównego okna, a obce idą do przeglądarki. */
+    private fun route(from: WebView, uri: Uri): Boolean {
+        if (from !== call || uri.scheme == "about") return false
+        if (Site.isOwn(uri.scheme, uri.host) && Site.isCall(uri.path)) {
+            if (!inCall) { inCall = true; note("okno rozmowy otwarte"); from.keepScreenOn = true; screen?.call(from); ListenService.sync() }
+            return false
+        }
+        val stay = inCall && Site.isOwn(uri.scheme, uri.host)
+        if (stay) return false // rozmowa sama przechodzi na kolejne strony, np. po zakończeniu
+        val window = screen
+        if (Site.isOwn(uri.scheme, uri.host)) view?.loadUrl(uri.toString())
+        else if (uri.scheme == "https" || uri.scheme == "http") {
+            note("link otwarty w przeglądarce")
+            runCatching { window?.activity?.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
+        } else { note("strona chciała otworzyć inną aplikację (${uri.scheme.orEmpty().take(20)})"); if (inCall) return true }
+        handler.post { if (from === call) endCall() }
+        return true
+    }
+
+    fun endCall() {
+        val window = call ?: return
+        val was = inCall
+        call = null; inCall = false
+        screen?.call(null)
+        (window.parent as? ViewGroup)?.removeView(window)
+        window.stopLoading()
+        window.destroy()
+        if (was) { note("okno rozmowy zamknięte"); ListenService.sync() }
+    }
+
+    /** Odbierz albo Odrzuć: naciska przycisk, który strona pokazuje przy połączeniu. */
+    fun press(what: String, done: (Boolean) -> Unit) {
+        val page = view ?: return done(false)
+        if (!mayAddOn() || what != "answer" && what != "decline") return done(false)
+        page.evaluateJavascript("window.__mekAct?.$what() === true") { done(it == "true") }
+    }
+
+    /** Strona potrzebuje chwili, zanim po powrocie na ekran pokaże okno połączenia. */
+    fun answer() {
+        val until = SystemClock.elapsedRealtime() + 12_000L
+        fun attempt() {
+            if (inCall) return
+            if (SystemClock.elapsedRealtime() > until) { note("odebranie z powiadomienia: nie widać przycisku"); screen?.say("Nie widzę przycisku odbierania. Połączenie mogło się skończyć."); return }
+            if (!visible) { handler.postDelayed({ attempt() }, 300L); return }
+            press("answer") { if (it) note("odebranie z powiadomienia") else handler.postDelayed({ attempt() }, 500L) }
+        }
+        attempt()
+    }
+
+    // ---- polecenia z powiadomień ----
+
+    private class Job(val what: String, val id: String, val path: String, val name: String, val text: String, val done: (Boolean, String) -> Unit) {
+        val key = UUID.randomUUID().toString()
+        val since = SystemClock.elapsedRealtime()
+    }
+    private val jobs = ArrayDeque<Job>()
+    private var job: Job? = null
+
+    /** Jedno polecenie naraz, po kolei. Każde kończy się dokładnie jedną odpowiedzią. */
+    fun act(what: String, id: String, path: String, name: String, text: String, done: (Boolean, String) -> Unit) {
+        jobs.add(Job(what, id, path, name, text, done)); nextJob()
+    }
+
+    private fun nextJob() {
+        if (job != null) return
+        val next = jobs.firstOrNull() ?: return
+        // Po restarcie strona może się jeszcze wczytywać.
+        if (view == null || !mayAddOn() || broken != null) {
+            if (SystemClock.elapsedRealtime() - next.since > 40_000L) { jobs.removeFirst(); next.done(false, "strona"); nextJob() }
+            else handler.postDelayed({ nextJob() }, 1500L)
+            return
+        }
+        jobs.removeFirst(); job = next
+        val args = listOfNotNull(next.key, next.id, next.path.takeIf { next.what == "reply" }, next.name.takeIf { next.what == "reply" }, next.text.takeIf { next.what == "reply" })
+        view?.evaluateJavascript("window.__mekAct ? window.__mekAct.${if (next.what == "reply") "reply" else "read"}(${args.joinToString(",") { JSONObject.quote(it) }}) === true : false") {
+            if (it != "true") finish(next, false, "strona")
+        }
+        // Po wysłaniu do strony nie wiemy, na czym stanęło, więc brak odpowiedzi to „niepewne”, a nie „nie wysłano”.
+        handler.postDelayed({ finish(next, false, "niepewne") }, 35_000L)
+    }
+
+    private fun finish(which: Job, ok: Boolean, why: String) {
+        if (job !== which) return
+        job = null
+        which.done(ok, why)
+        handler.postDelayed({ nextJob() }, 600L)
     }
 
     // ---- nasłuch ----
@@ -419,6 +568,7 @@ internal object Page {
             page.evaluateJavascript("window.__mekNews ? window.__mekNews.scan() : 1") {
                 if (page !== view || it.isNullOrEmpty() || it == "null") return@evaluateJavascript
                 val now = SystemClock.elapsedRealtime()
+                worst = maxOf(worst, now - answered)
                 if (now - answered > 90_000L) note("przerwa ${(now - answered) / 60_000L} min: Android uśpił MEK-a")
                 answered = now
                 // Strona żyje, ale skrypt powiadomień w niej nie działa, np. po błędzie serwera. Po 5 minutach wczytaj od nowa.

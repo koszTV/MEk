@@ -16,12 +16,14 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient.FileChooserParams
 import android.webkit.WebView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -33,6 +35,8 @@ internal class MainActivity : Activity(), Page.Screen {
     private lateinit var root: LinearLayout
     private lateinit var address: TextView
     private lateinit var bar: LinearLayout
+    private lateinit var strip: TextView
+    private lateinit var layer: LinearLayout
     private var files: ValueCallback<Array<Uri>>? = null
     private var recording: PermissionRequest? = null
     private var lastBack = 0L
@@ -58,7 +62,20 @@ internal class MainActivity : Activity(), Page.Screen {
             setBackgroundColor(getColor(R.color.mek_bg))
             addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(44)))
         }
-        setContentView(root)
+        strip = TextView(this).apply {
+            text = "🟢 Trwa rozmowa. Dotknij, aby wrócić"; textSize = 13f; gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8))
+            setBackgroundColor(0xFF1F7A45.toInt()); setTextColor(0xFFFFFFFF.toInt()); visibility = View.GONE
+            setOnClickListener { showCall(true) }
+        }
+        root.addView(strip, 0, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        layer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF000000.toInt()); visibility = View.GONE; isClickable = true
+            addView(TextView(this@MainActivity).apply {
+                text = "‹ Lista rozmów"; textSize = 13f; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
+                setBackgroundColor(getColor(R.color.mek_bg)); setTextColor(getColor(R.color.mek_accent)); setOnClickListener { showCall(false) }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
+        }
+        setContentView(FrameLayout(this).apply { addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)); addView(layer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) })
         Page.attach(this)
         ListenService.start(this, null)
         chatFrom(intent)
@@ -67,6 +84,7 @@ internal class MainActivity : Activity(), Page.Screen {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); chatFrom(intent) }
 
     private fun chatFrom(intent: Intent?) {
+        intent?.getStringExtra(Notifier.ANSWER)?.let { intent.removeExtra(Notifier.ANSWER); if (Page.notifier.mayAnswer(it)) Page.answer() }
         val chat = intent?.getStringExtra(Notifier.CHAT) ?: return
         intent.removeExtra(Notifier.CHAT)
         Page.openChat(chat)
@@ -78,6 +96,20 @@ internal class MainActivity : Activity(), Page.Screen {
     override fun address(secure: Boolean, host: String) { address.text = if (secure) "🔒 $host" else host }
     override fun bar(visible: Boolean) { bar.visibility = if (visible) View.VISIBLE else View.GONE }
     override fun menu() = showMenu()
+
+    override fun call(view: WebView?) {
+        while (layer.childCount > 1) layer.removeViewAt(1)
+        if (view == null) { layer.visibility = View.GONE; strip.visibility = View.GONE; return }
+        (view.parent as? ViewGroup)?.removeView(view)
+        layer.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        showCall(true)
+    }
+
+    /** Listę można przeglądać w trakcie rozmowy. Zielony pasek prowadzi z powrotem. */
+    private fun showCall(front: Boolean) {
+        layer.visibility = if (front) View.VISIBLE else View.GONE
+        strip.visibility = if (front) View.GONE else View.VISIBLE
+    }
     override fun say(text: String) = toast(text)
 
     override fun files(callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -175,6 +207,11 @@ internal class MainActivity : Activity(), Page.Screen {
             },
             "Sprawdź aktualizację dodatków" to { checkScripts() },
             "Raport układu" to { showReport() },
+            (if (Page.callWindow) "Rozmowy: osobne okno → zmień na to samo" else "Rozmowy: to samo okno → zmień na osobne") to {
+                Page.callWindow = !Page.callWindow
+                note("rozmowy w ${if (Page.callWindow) "osobnym oknie" else "tym samym oknie"}")
+                toast("Zadziała od następnej rozmowy")
+            },
             "Dziennik" to { showText("Dziennik", Journal.read(this).reversed().joinToString("\n"), true) }
         )
         val name = packageManager.getPackageInfo(packageName, 0).versionName
@@ -210,7 +247,9 @@ internal class MainActivity : Activity(), Page.Screen {
     }
 
     private fun showNotifications() {
+        val muted = Page.notifier.mutedCount()
         val items = listOfNotNull<Pair<String, () -> Unit>>(
+            if (muted == 0) null else "Wyciszone w MEK-u: $muted → włącz z powrotem" to { Page.notifier.unmuteAll(); toast("Wyciszenia wyłączone") },
             "Pokaż próbne powiadomienie" to { Page.notifier.example() },
             if (unrestricted()) null else "Zezwól na pracę bez oszczędzania baterii" to { askBattery() },
             "Ustawienia powiadomień Androida" to { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
@@ -268,6 +307,11 @@ internal class MainActivity : Activity(), Page.Screen {
     override fun onBackPressed() {
         val now = SystemClock.elapsedRealtime()
         val page = webView
+        if (layer.visibility == View.VISIBLE) {
+            AlertDialog.Builder(this).setTitle("Trwa rozmowa").setPositiveButton("Pokaż listę") { _, _ -> showCall(false) }
+                .setNegativeButton("Zamknij rozmowę") { _, _ -> Page.endCall() }.setNeutralButton("Wróć", null).show()
+            return
+        }
         when {
             page?.canGoBack() == true -> page.goBack()
             page != null && Page.kind.startsWith("czat") -> page.loadUrl(Site.START) // czat otwarty bez historii

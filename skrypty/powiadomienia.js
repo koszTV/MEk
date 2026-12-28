@@ -63,7 +63,7 @@
     };
   }
 
-  const chats = new Map(), waiting = new Map(), called = new Map();
+  const chats = new Map(), waiting = new Map(), called = new Map(), missedAt = new Map();
   // Nieodebrane połączenie na liście nie musi wyglądać jak nieprzeczytana wiadomość.
   const MISSED = /nieodebran|dzwonił|missed (video |voice |audio )?call|called you/i;
   const CALL = /dzwoni|połączeni|\bcall(s|ed|ing)?\b/i, SENT = /wiadomo|message/i;
@@ -77,10 +77,29 @@
   let pending = null, dialog = null, dialogSeen = false;
 
   /** Jedno połączenie to jedno powiadomienie, choć widać je w tytule, w oknie i na liście. */
-  function call(row, text) {
-    if (Date.now() - (called.get(row.id) || 0) < 120000) return;
+  function call(row, text, rings) {
+    // Dzwonek i wpis „nieodebrane” to jedno połączenie. Kolejny dzwonek po przerwie to już nowe.
+    if (!rings) missedAt.set(row.id, Date.now()); else if (Date.now() - (missedAt.get(row.id) || 0) < 5000) return; // lista mówi już, że nieodebrane
+    if (rings ? ringing === row.id : Date.now() - (called.get(row.id) || 0) < 120000) return;
     called.set(row.id, Date.now()); sent++; newsAt = Date.now();
-    say("news", { id: row.id, path: row.path, name: row.name, text: "📞 " + text.slice(0, 200), face: row.face, again: true });
+    say("news", { id: row.id, path: row.path, name: row.name, text: rings ? "Dzwoni do Ciebie" : "📞 " + text.slice(0, 200), face: row.face, again: true, call: !!rings });
+    if (rings) { ringing = row.id; ringAt = Date.now(); ringDialog = dialogSeen; setTimeout(ringCheck, 2000); [200, 2500].forEach(ms => setTimeout(photograph, ms)); }
+  }
+
+  /** Dzwonek milknie, gdy strona przestaje mówić o połączeniu. */
+  let ringDialog = false, ringing = null, ringAt = 0, ringTitle = 0, picture = [];
+  function ringCheck() {
+    if (!ringing) return;
+    watchDialog(); if (dialogSeen) ringDialog = true;
+    if (ringDialog && !dialogSeen || !dialogSeen && Date.now() - Math.max(ringTitle, ringAt) > 7000 || Date.now() - ringAt > 60000) { say("hush", { id: ringing }); ringing = null; return; }
+    setTimeout(ringCheck, 2000);
+  }
+
+  /** Co strona pokazuje podczas połączenia: do raportu, żeby dopasować przyciski Odbierz i Odrzuć. */
+  function photograph() {
+    const seen = [...document.querySelectorAll('[role="button"],button,[role="dialog"],[role="alertdialog"],[role="alert"],iframe,audio')].filter(e =>
+      /odbierz|akcept|przyjmij|odrzu|ignoruj|dołącz|accept|answer|decline|join/i.test(e.getAttribute("aria-label") || "") || /^(IFRAME|AUDIO)$/.test(e.tagName) || !e.closest('[role="navigation"],[role="main"],[role="banner"]')).slice(0, 30);
+    picture = seen.map(e => { const r = e.getBoundingClientRect(); return { tag: e.tagName.toLowerCase(), role: e.getAttribute("role") || "", label: e.getAttribute("aria-label") || "", text: e.tagName === "DIV" && e.querySelector("div div div") ? "" : e.textContent.slice(0, 80), at: [r.left, r.top, r.width, r.height].map(Math.round).join(",") }; });
   }
 
   /** Kogo dotyczy tekst: pełna nazwa z listy, a samo imię tylko wtedy, gdy pasuje dokładnie jedna rozmowa. */
@@ -97,8 +116,9 @@
     const t = plain(document.title);
     if (!document.hidden) { if (t && !CALL.test(t) && !SENT.test(t)) usual.add(t); return; }
     if (isUsual(t)) return;
+    if (CALL.test(t)) ringTitle = Date.now();
     const seen = flashed.get(t) || 0; flashed.set(t, Date.now());
-    if (Date.now() - seen < 90000) return;               // to samo mruganie co przed chwilą
+    if (Date.now() - seen < (CALL.test(t) ? 7000 : 90000)) return;               // to samo mruganie co przed chwilą
     titles.push(t); if (titles.length > 6) titles.shift();
     pending = { text: t, at: Date.now(), call: CALL.test(t) };
     soon();
@@ -108,12 +128,12 @@
   function watchDialog() {
     const found = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].find(d => {
       const labels = [...d.querySelectorAll('[role="button"],button')].map(b => (b.getAttribute("aria-label") || "") + " " + b.textContent).join(" ");
-      return /odbierz|accept|answer/i.test(labels) && /odrzuć|decline|ignoruj|reject/i.test(labels);
+      return /odbierz|akcept|przyjmij|accept|answer/i.test(labels) && /odrzu|decline|ignor|reject/i.test(labels);
     });
     if (found && !dialogSeen) {
       dialog = [...found.querySelectorAll('[role],button,h1,h2,h3,span')].filter(e => e.hasAttribute("aria-label") || ![...e.children].length && e.textContent.trim()).slice(0, 25)
         .map(e => ({ tag: e.tagName.toLowerCase(), role: e.getAttribute("role") || "", label: e.getAttribute("aria-label") || "", text: e.children.length ? "" : e.textContent }));
-      if (document.hidden) pending = { text: (found.getAttribute("aria-label") || "") + " " + [...found.querySelectorAll("*")].filter(e => !e.children.length).map(e => e.textContent).join(" "), at: Date.now(), call: true, say: "Dzwoni do Ciebie" };
+      if (document.hidden) pending = { text: (found.getAttribute("aria-label") || "") + " " + [...found.querySelectorAll("*")].filter(e => !e.children.length).map(e => e.textContent).join(" "), at: Date.now(), call: true };
     }
     dialogSeen = !!found;
   }
@@ -123,7 +143,7 @@
     if (!pending) return;
     const wait = Date.now() - pending.at, row = who(pending.text);
     if (pending.call) {
-      if (row) { if (!row.muted) call(row, pending.say || pending.text); pending = null; }
+      if (row) { if (!row.muted) call(row, pending.text, !/nieodebran|missed|dzwonił/i.test(pending.text) && (dialogSeen || Date.now() - ringTitle < 3500)); pending = null; } // dzwoni tylko to, co trwa
     } else if (newsAt >= pending.at - 5000) pending = null; // lista rozmów już o tym powiedziała
     else if (wait > 6000) {
       if (row && !row.muted) { sent++; newsAt = Date.now(); say("news", { id: row.id, path: row.path, name: row.name, text: pending.text, face: row.face, again: true }); }
@@ -186,7 +206,9 @@
       a.click(); return true;
     },
     status: () => ({ rozmowy: chats.size, nieprzeczytane: [...chats.values()].filter(c => c.unread).length, bezCzasu: [...chats.values()].filter(c => c.age === null).length, beznazwy: [...chats.values()].filter(c => !c.name).length, zgloszone: sent, tytuly: titles.length }),
-    seen: () => ({ titles: [...titles], dialog })
+    seen: () => ({ titles: [...titles], dialog, picture }),
+    unread: id => { scan(); return chats.get(id)?.unread; },
+    unique: id => { const c = chats.get(id); return !!c && [...chats.values()].filter(x => norm(x.name) === norm(c.name)).length === 1; }
   };
   watchTitle();
   soon();

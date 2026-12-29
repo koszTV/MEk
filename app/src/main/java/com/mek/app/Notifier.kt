@@ -32,7 +32,7 @@ import java.util.concurrent.Executors
 
 /** Powiadomienia o wiadomościach: jedno na czat, bez powtórek. Treść zostaje na telefonie. */
 internal class Notifier(private val context: Context) {
-    private class Line(var text: String, val time: Long, val mine: Boolean)
+    private class Line(var text: String, val time: Long, val mine: Boolean, val app: Boolean = false) // app: mówi MEK, a nie znajomy
     private class Chat(val id: String, var path: String, var name: String) { val lines = ArrayList<Line>(); var face: Bitmap? = null; var faceUrl = "" }
 
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -79,7 +79,7 @@ internal class Notifier(private val context: Context) {
         return chat
     }
 
-    private fun add(chat: Chat, text: String, mine: Boolean) = Line(text, System.currentTimeMillis(), mine).also {
+    private fun add(chat: Chat, text: String, mine: Boolean, app: Boolean = false) = Line(text, System.currentTimeMillis(), mine, app).also {
         chat.lines.add(it)
         while (chat.lines.size > 6) chat.lines.removeAt(0)
     }
@@ -117,17 +117,18 @@ internal class Notifier(private val context: Context) {
         Page.act("reply", id, path, name, text) { ok, why ->
             Journal.add(context, "odpowiedź z powiadomienia: ${if (ok) "wysłana" else "niewysłana ($why)"}")
             line.text = if (ok) text else (if (why == "niepewne") "⚠ Bez potwierdzenia, sprawdź czat: " else "⚠ Nie wysłano: ") + text
-            if (!ok) add(chat, reason(why), false)
+            if (!ok) add(chat, reason(why), false, true)
             // Udana odpowiedź zwykle od razu usuwa powiadomienie, bo czat staje się przeczytany.
             if (!ok || showing(id)) post(chat, ok)
         }
     }
 
-    private fun reason(why: String) = when (why) {
+    private fun reason(why: String) = when (why.substringBefore(':')) {
         "szkic" -> "W tym czacie masz zaczętą inną wiadomość. Otwórz go i dokończ."
         "czat" -> "Nie udało się pewnie otworzyć tego czatu."
         "zablokowane" -> "Messenger czeka na PIN albo hasło."
         "niepewne" -> "Strona nie potwierdziła wysłania."
+        "pole" -> "Nie udało się wpisać tekstu. Dotknij, aby otworzyć czat."
         "czas", "strona" -> "Strona nie odpowiedziała. Dotknij, aby otworzyć czat."
         else -> "Coś poszło nie tak. Dotknij, aby otworzyć czat."
     }
@@ -205,8 +206,9 @@ internal class Notifier(private val context: Context) {
         val face = chat.face ?: initials(chat.name)
         val style = if (Build.VERSION.SDK_INT >= 28) Notification.MessagingStyle(Person.Builder().setName("Ty").build()).also { s ->
             val person = Person.Builder().setName(chat.name).setKey(chat.id).setIcon(Icon.createWithBitmap(face)).build()
-            chat.lines.forEach { s.addMessage(it.text, it.time, if (it.mine) null else person) }
-        } else @Suppress("DEPRECATION") Notification.MessagingStyle("Ty").also { s -> chat.lines.forEach { s.addMessage(it.text, it.time, if (it.mine) null else chat.name) } }
+            val self = Person.Builder().setName("MEK").setKey("mek").setIcon(Icon.createWithResource(context, R.drawable.ic_status)).build()
+            chat.lines.forEach { s.addMessage(it.text, it.time, if (it.mine) null else if (it.app) self else person) }
+        } else @Suppress("DEPRECATION") Notification.MessagingStyle("Ty").also { s -> chat.lines.forEach { s.addMessage(it.text, it.time, if (it.mine) null else if (it.app) "MEK" else chat.name) } }
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java)
             .setData(Uri.fromParts("mek-chat", chat.id, null)).putExtra(CHAT, chat.path).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

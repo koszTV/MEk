@@ -52,6 +52,10 @@ internal object Site {
         return x == b?.let(CHAT::matchEntire)?.groupValues?.get(1)
     }
 
+    /** Pyta stronę rozmowy, czy widać na niej „Zakończono połączenie”. Zwraca tylko tak albo nie. */
+    const val CALL_OVER = """(() => { const t = (document.body?.innerText || "").split("\n").map(s => s.trim());
+        return t.some(s => /^(zakończono (połączenie|rozmowę)|call ended)\.?${'$'}/i.test(s)) && t.some(s => /^(połącz ponownie|zamknij|call again|close)${'$'}/i.test(s)); })()"""
+
     /** Licznik nieprzeczytanych z tytułu, np. „(2) Messenger” → 2. Brak licznika → 0. */
     fun unread(title: String?): Int =
         Regex("^\\s*\\((\\d{1,4})\\+?\\)").find(title.orEmpty())?.groupValues?.get(1)?.toIntOrNull() ?: 0
@@ -60,6 +64,22 @@ internal object Site {
     fun desktopAgent(webViewAgent: String): String {
         val major = Regex("Chrome/(\\d+)").find(webViewAgent)?.groupValues?.get(1) ?: "140"
         return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+    }
+}
+
+/** Mówi, czy licznik w tytule naprawdę urósł. Facebook mruga tytułem („(1) Messenger” i „Ktoś wysłał wiadomość”), a to nie są nowe wiadomości. */
+internal class CounterWatch(private val calmMs: Long = 8_000L) {
+    private var top = 0
+    private var zeroAt = -1L
+
+    fun rose(title: String?, now: Long): Boolean {
+        val count = Site.unread(title)
+        if (count == 0) { if (zeroAt < 0) zeroAt = now; return false }
+        if (zeroAt >= 0 && now - zeroAt > calmMs) top = 0
+        zeroAt = -1L
+        val more = count > top
+        top = count
+        return more
     }
 }
 

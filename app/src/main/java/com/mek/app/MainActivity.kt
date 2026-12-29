@@ -72,7 +72,7 @@ internal class MainActivity : Activity(), Page.Screen {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(0xFF000000.toInt()); visibility = View.GONE; isClickable = true
             addView(TextView(this@MainActivity).apply {
                 text = "‹ Lista rozmów"; textSize = 13f; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(14), 0)
-                setBackgroundColor(getColor(R.color.mek_bg)); setTextColor(getColor(R.color.mek_accent)); setOnClickListener { showCall(false) }
+                setBackgroundColor(getColor(R.color.mek_bg)); setTextColor(getColor(R.color.mek_accent)); setOnClickListener { if (Page.talking) showCall(false) else Page.endCall() }
             }, LinearLayout.LayoutParams(MATCH_PARENT, dp(40)))
         }
         setContentView(FrameLayout(this).apply { addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)); addView(layer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) })
@@ -104,6 +104,8 @@ internal class MainActivity : Activity(), Page.Screen {
         layer.addView(view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         showCall(true)
     }
+
+    override fun callInFront() = layer.visibility == View.VISIBLE
 
     /** Listę można przeglądać w trakcie rozmowy. Zielony pasek prowadzi z powrotem. */
     private fun showCall(front: Boolean) {
@@ -308,6 +310,7 @@ internal class MainActivity : Activity(), Page.Screen {
         val now = SystemClock.elapsedRealtime()
         val page = webView
         if (layer.visibility == View.VISIBLE) {
+            if (!Page.talking) return Page.endCall()
             AlertDialog.Builder(this).setTitle("Trwa rozmowa").setPositiveButton("Pokaż listę") { _, _ -> showCall(false) }
                 .setNegativeButton("Zamknij rozmowę") { _, _ -> Page.endCall() }.setNeutralButton("Wróć", null).show()
             return

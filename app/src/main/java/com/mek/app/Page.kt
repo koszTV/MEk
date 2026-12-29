@@ -59,6 +59,8 @@ internal object Page {
         fun say(text: String)
         /** Okno rozmowy głosowej lub wideo nad listą. Null: rozmowa skończona. */
         fun call(view: WebView?)
+        /** True, gdy okno rozmowy zasłania listę. */
+        fun callInFront(): Boolean
     }
 
     private lateinit var app: Context
@@ -73,12 +75,14 @@ internal object Page {
     private val token = UUID.randomUUID().toString() // inny przy każdym uruchomieniu
     private val handler = Handler(Looper.getMainLooper())
     private var titles = TitleWatch()
-    private var unread = 0
+    private var counter = CounterWatch()
     private var answered = 0L
     private var newsAt = 0L
     private var call: PageView? = null
     private var inCall = false
-    val talking get() = inCall
+    private var over = false // strona pokazuje „Zakończono połączenie”
+    val talking get() = inCall && !over
+    val callPage: WebView? get() = call
     private var goneAt = 0L
     private var startedAt = 0L
     private var failures = 0
@@ -119,7 +123,7 @@ internal object Page {
         view?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         val fresh = PageView(app)
         view = fresh
-        titles = TitleWatch(); unread = 0; kind = ""
+        titles = TitleWatch(); counter = CounterWatch(); kind = ""
         answered = SystemClock.elapsedRealtime()
         configure(fresh)
         val owner = screen
@@ -294,16 +298,18 @@ internal object Page {
         override fun onReceivedTitle(from: WebView, title: String?) {
             if (from !== view) return
             titles.changed(title, SystemClock.elapsedRealtime())?.let { note(it) }
-            val count = Site.unread(title)
+            val more = counter.rose(title, SystemClock.elapsedRealtime())
             // Zaraz po wczytaniu licznik dopiero się ustala, więc wtedy nic nie znaczy.
-            if (count > unread && !visible && ListenService.enabled(app) && SystemClock.elapsedRealtime() - startedAt > 60_000L) doubleCheck()
-            unread = count
+            if (more && !visible && ListenService.enabled(app) && SystemClock.elapsedRealtime() - startedAt > 60_000L) doubleCheck()
         }
 
         override fun onCreateWindow(from: WebView, isDialog: Boolean, isUserGesture: Boolean, result: Message): Boolean {
             if (from !== view || !visible) return false
             return newWindow(result)
         }
+
+        /** Bez tego WebView rysuje na filmach szare kółko, które Messenger bierze za ich miniaturę. */
+        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
         override fun onCloseWindow(window: WebView) { if (window === call) endCall() }
 
@@ -471,7 +477,7 @@ internal object Page {
     private fun route(from: WebView, uri: Uri): Boolean {
         if (from !== call || uri.scheme == "about") return false
         if (Site.isOwn(uri.scheme, uri.host) && Site.isCall(uri.path)) {
-            if (!inCall) { inCall = true; note("okno rozmowy otwarte"); from.keepScreenOn = true; screen?.call(from); ListenService.sync() }
+            if (!inCall) { inCall = true; over = false; handler.removeCallbacks(callCheck); handler.postDelayed(callCheck, 2500L); note("okno rozmowy otwarte"); from.keepScreenOn = true; screen?.call(from); ListenService.sync() }
             return false
         }
         val stay = inCall && Site.isOwn(uri.scheme, uri.host)
@@ -486,10 +492,33 @@ internal object Page {
         return true
     }
 
+    /** Pyta okno rozmowy, czy już się skończyła. Zakończona rozmowa nie trzyma mikrofonu ani zielonego paska. */
+    private val callCheck = object : Runnable {
+        override fun run() {
+            val window = call ?: return
+            handler.postDelayed(this, 2500L)
+            val uri = Uri.parse(window.url.orEmpty())
+            if (!Site.isOwn(uri.scheme, uri.host) || !Site.isCall(uri.path)) return
+            window.evaluateJavascript(Site.CALL_OVER) { if (window === call) ended(it == "true") }
+        }
+    }
+
+    private fun ended(now: Boolean) {
+        if (now != over) {
+            over = now
+            if (now) note("rozmowa zakończona")
+            call?.keepScreenOn = !now
+            ListenService.sync()
+        }
+        // Gdy patrzysz na okno, zostaje „Połącz ponownie”. Gdy nie, nie ma czego trzymać.
+        if (over && (!visible || screen?.callInFront() != true)) endCall()
+    }
+
     fun endCall() {
         val window = call ?: return
         val was = inCall
-        call = null; inCall = false
+        call = null; inCall = false; over = false
+        handler.removeCallbacks(callCheck)
         screen?.call(null)
         (window.parent as? ViewGroup)?.removeView(window)
         window.stopLoading()

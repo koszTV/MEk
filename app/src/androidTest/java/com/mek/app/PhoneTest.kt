@@ -295,7 +295,22 @@ class PhoneTest {
         SystemClock.sleep(3000L); picture("rozmowa")
         assertEquals("\"lista\"", js("window.marker"))
         assertTrue(find("‹ Lista rozmów") != null)
-        main { Page.endCall() }
+        fun callShows(text: String) {
+            main { Page.callPage!!.loadDataWithBaseURL("https://www.facebook.com/groupcall/ROOM:1/", "<body style='background:#000;color:#fff'>$text</body>", "text/html", "utf-8", "https://www.facebook.com/groupcall/ROOM:1/") }
+        }
+        // Koniec rozmowy, gdy patrzysz na okno: zostaje „Połącz ponownie”, ale rozmowa już nie trwa.
+        callShows("<p>W pełni szyfrowane</p>"); SystemClock.sleep(6000L)
+        main { assertTrue("rozmowa trwa", Page.talking) }
+        callShows("<p>Zakończono połączenie</p><p>Połącz ponownie</p><p>Zamknij</p>")
+        until(15, "koniec rozmowy zauważony") { var t = true; main { t = Page.talking }; !t }
+        assertTrue("okno zostaje", find("‹ Lista rozmów") != null)
+        callShows("<p>Dzwonienie…</p>"); until(15, "ponowne połączenie") { var t = false; main { t = Page.talking }; t }
+        // Koniec rozmowy, gdy przeglądasz listę: okno i zielony pasek znikają same.
+        val back = android.graphics.Rect(); find("‹ Lista rozmów")!!.getBoundsInScreen(back)
+        shell("input tap ${back.left + 60} ${back.centerY()}")
+        until(10, "zielony pasek") { find("🟢 Trwa rozmowa. Dotknij, aby wrócić") != null }
+        callShows("<p>Zakończono połączenie</p><p>Połącz ponownie</p><p>Zamknij</p>")
+        until(15, "pasek znika sam") { find("🟢 Trwa rozmowa. Dotknij, aby wrócić") == null }
         until(10, "zamknięte okno rozmowy") { find("‹ Lista rozmów") == null }
         assertEquals("\"lista\"", js("window.marker"))
         assertTrue(journal("okno rozmowy zamknięte"))

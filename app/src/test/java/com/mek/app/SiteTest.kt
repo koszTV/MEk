@@ -93,4 +93,14 @@ class SiteTest {
         assertEquals("tytuł: nieprzeczytane 2", watch.changed("(2) Anna Kowalska", 5001L))
         assertEquals("tytuł: brak nieprzeczytanych", watch.changed("Messenger", 5002L))
     }
+
+    @Test fun blinkingTitleIsNotANewMessage() {
+        val watch = CounterWatch(8000L); var now = 0L
+        assertTrue(watch.rose("(1) Messenger", now))
+        repeat(50) { now += 1000; assertFalse(watch.rose("Anna wysłała wiadomość", now)); now += 1000; assertFalse(watch.rose("(1) Messenger", now)) }
+        assertTrue(watch.rose("(2) Messenger", now + 500))
+        assertFalse(watch.rose("(1) Messenger", now + 1000)) // jedną przeczytano
+        assertFalse(watch.rose("Messenger", now + 2000))
+        assertTrue(watch.rose("(1) Messenger", now + 20_000)) // wszystko było przeczytane, a to jest nowe
+    }
 }

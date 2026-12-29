@@ -84,7 +84,7 @@ await test("strona w tle wie, że nikt nie patrzy", async () => {
 const hide = t => t.page.evaluate(() => __mekHidden(true));
 /** Facebook mruga tytułem na zmianę ze zwykłym. */
 const flash = async (t, text, times = 3) => { for (let i = 0; i < times; i++) for (const x of [text, "Messenger"]) { await t.page.evaluate(v => { document.title = v; }, x); await t.page.waitForTimeout(500); } };
-const news = t => t.said.filter(s => s.word === "news");
+const news = t => t.said.filter(s => s.word === "news" && s.id);
 const M = { ...C, name: "Marek Próbny" };
 await test("połączenie z tytułu dzwoni raz, z nazwą i właściwym czatem", async () => {
   const t = await open([A, B, M]); await hide(t);
@@ -119,6 +119,15 @@ await test("tytuł otwartego czatu i mruganie przy otwartym oknie nie dzwonią",
   const t = await open([A, B, M]); await t.page.evaluate(() => { document.title = "Klub Wędkarski | Messenger"; }); await t.page.waitForTimeout(300);
   await flash(t, "Marek dzwoni"); await hide(t); await t.page.evaluate(() => { document.title = "Klub Wędkarski | Messenger"; }); await t.page.waitForTimeout(8000);
   assert.deepEqual(news(t), []); await t.done();
+});
+await test("nieprzeczytana wiadomość i mrugający tytuł: aplikacja nie bierze mrugnięć za nowość", async () => {
+  const t = await open([A, B, C]); await hide(t); await t.set([now(B, "Bartek: hej", "teraz"), A, C]);
+  // Tak liczy aplikacja: licznik większy niż przed chwilą i brak słowa „news” od 10 s przed do 7 s po to „coś przyszło”.
+  const stamps = []; t.page.on("console", m => { if (/^mek:T:news /.test(m.text())) stamps.push(Date.now()); }); await t.page.waitForTimeout(500);
+  const rises = []; let last = 0; const title = async x => { await t.page.evaluate(v => { document.title = v; }, x); const n = +(/^\((\d+)/.exec(x)?.[1] || 0); if (n > last) rises.push(Date.now()); last = n; await t.page.waitForTimeout(700); };
+  for (let i = 0; i < 24; i++) { await title("(1) Messenger"); await title("Klub Wędkarski wysłał wiadomość"); }
+  await t.page.waitForTimeout(7000); const alarms = rises.slice(1).filter(r => !stamps.some(s => s >= r - 10000 && s <= r + 7000));
+  assert.equal(rises.length, 24); assert.deepEqual(alarms, []); assert.equal(news(t).length, 1); assert.ok(stamps.length < 14); await t.done();
 });
 await test("raport z wierszem rozmowy dalej bez nazwisk i treści", async () => {
   const t = await open([now(A, "Tajemnica Bartka", "1 min"), B, C]); const text = await t.page.evaluate(source("raport.js"));

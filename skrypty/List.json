@@ -9,23 +9,23 @@
   {
     "file": "ukryty.js",
     "name": "Strona w tle",
-    "version": "1.0",
+    "version": "1.1",
     "when": "listen",
     "changes": "Gdy MEK-a nie ma na ekranie, Facebook nie widzi Cię jako aktywnego i nie oznacza czatów jako przeczytane."
   },
   {
     "file": "powiadomienia.js",
     "name": "Powiadomienia",
-    "version": "1.2",
+    "version": "1.3",
     "when": "listen",
-    "changes": "Połączenia dzwonią i milkną razem ze stroną."
+    "changes": "Koniec z wibrowaniem w kółko, gdy wiadomość czeka nieprzeczytana."
   },
   {
     "file": "akcje.js",
     "name": "Przyciski w powiadomieniach",
-    "version": "1.0",
+    "version": "1.1",
     "when": "listen",
-    "changes": "Odpowiedz, Przeczytane, Odbierz i Odrzuć prosto z powiadomienia."
+    "changes": "Odpowiedź z powiadomienia naprawdę się wpisuje i wysyła. Przeczytane działa też bez menu czatu."
   },
   {
     "file": "raport.js",

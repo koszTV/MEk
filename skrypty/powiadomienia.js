@@ -112,7 +112,21 @@
     return hits.length === 1 ? hits[0] : null;
   }
 
+  /** Tytuł mruga na zmianę „(1) Messenger” i „Ktoś wysłał wiadomość”. Powrót tej samej liczby to nie jest nowa wiadomość,
+   *  więc mówimy aplikacji (pustym „news”), że już o niej wie. Inaczej brałaby każde mrugnięcie za nowość i wibrowała bez końca. */
+  let count = 0, zero = 0, calmed = -9999, lastTitle = "";
+  function watchCount() {
+    if (document.title === lastTitle) return;
+    lastTitle = document.title;
+    const n = +(/^\s*\((\d+)/.exec(lastTitle)?.[1] || 0);
+    if (!n) { if (!zero && isUsual(plain(lastTitle))) zero = setTimeout(() => { zero = 0; count = 0; }, 8000); return; } // naprawdę wszystko przeczytane
+    clearTimeout(zero); zero = 0;
+    if (n <= count && document.hidden && performance.now() - calmed > 4000) { calmed = performance.now(); say("news", {}); }
+    count = n;
+  }
+
   function watchTitle() {
+    watchCount();
     const t = plain(document.title);
     if (!document.hidden) { if (t && !CALL.test(t) && !SENT.test(t)) usual.add(t); return; }
     if (isUsual(t)) return;

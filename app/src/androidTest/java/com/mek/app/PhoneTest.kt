@@ -251,6 +251,16 @@ class PhoneTest {
         rows(away("Halo?"), klub); SystemClock.sleep(5000L)
         assertNull("wyciszony czat", note("100000", Notifier.NEWS_ID))
 
+        // Facebook mruga tytułem, dopóki wiadomość czeka. To nie są nowe wiadomości, więc telefon ma milczeć.
+        js("document.title = 'Messenger'"); SystemClock.sleep(9000L)
+        rows(zofia, "{id:100001,name:'Klub Wędkarski',text:'Ola: czekam',age:'teraz',unread:true,plain:true}")
+        until(15, "nieprzeczytana wiadomość") { note("100001", Notifier.NEWS_ID) != null }
+        js("window.blink = setInterval(() => { document.title = document.title === '(1) Messenger' ? 'Klub Wędkarski wysłał wiadomość' : '(1) Messenger'; }, 1000)")
+        SystemClock.sleep(75_000L)
+        assertFalse("mrugający tytuł nie wibruje\n" + Journal.read(app).joinToString("\n"), journal("licznik urósł"))
+        assertNull(app.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == Notifier.UNKNOWN })
+        js("clearInterval(blink), document.title = 'Messenger'")
+
         // Połączenie: dzwonek, Odrzuć.
         rows(zofia, klub)
         js("ring('Klub Wędkarski')")

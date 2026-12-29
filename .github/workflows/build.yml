@@ -43,14 +43,15 @@ jobs:
         with: { name: jednorazowy-klucz-testowy, path: /tmp/klucz }
       - name: Testy skryptów
         run: |
-          npm install --no-save --silent playwright@1.56.1
+          npm install --no-save --silent playwright@1.56.1 lexical@0.54.0 @lexical/plain-text@0.54.0 esbuild@0.25.9
+          npx esbuild testy/edytor.js --bundle --minify --charset=ascii --format=iife --outfile=/tmp/edytor.js
           CHROME="$(command -v google-chrome)" node testy/uklad.mjs > uklad.txt 2>&1 || { cat uklad.txt; echo "::error::$(tail -c 1500 uklad.txt | tr '\n' ' ')"; exit 1; }
           cat uklad.txt
           CHROME="$(command -v google-chrome)" node testy/powiadomienia.mjs > pow.txt 2>&1 || { cat pow.txt; echo "::error::$(tail -c 1500 pow.txt | tr '\n' ' ')"; exit 1; }
           cat pow.txt
-          CHROME="$(command -v google-chrome)" node testy/akcje.mjs > akcje.txt 2>&1 || { cat akcje.txt; echo "::error::$(tail -c 1500 akcje.txt | tr '\n' ' ')"; exit 1; }
+          CHROME="$(command -v google-chrome)" EDYTOR=/tmp/edytor.js node testy/akcje.mjs > akcje.txt 2>&1 || { cat akcje.txt; echo "::error::$(tail -c 1500 akcje.txt | tr '\n' ' ')"; exit 1; }
           cat akcje.txt
-          node testy/strony.mjs app/src/androidTest/assets
+          node testy/strony.mjs app/src/androidTest/assets /tmp/edytor.js
       - name: Testy kodu i APK
         run: |
           mkdir -p /tmp/wzor && bash scripts/test-podpisu.sh /tmp/klucz - /tmp/wzor

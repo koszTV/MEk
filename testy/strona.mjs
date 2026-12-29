@@ -56,12 +56,18 @@ export const rows = list => list.map(row).join("");
 export const life = `
 window.sent = []; window.calls = [];
 window.setRows = l => { window.data = l; document.querySelector(".rows").innerHTML = l.map(c => '<div style="position:relative">' + row(c) + '<div role="button" aria-label="Więcej opcji dla ' + c.name + '" class="ic" style="position:absolute;right:4px;top:18px;opacity:0"></div></div>').join(""); };
-const chatView = c => '<div role="main" class="z col main" style="position:absolute;inset:0;width:12px;overflow:hidden"><div role="region" class="write"><div role="textbox" contenteditable="true" aria-label="Napisz do ' + c.name + '" data-id="' + c.id + '"></div><div role="button" class="ic" aria-label="Wyślij kciuk w górę" onclick="sent.push([&quot;KCIUK&quot;])"></div><div role="button" class="ic" aria-label="Naciśnij Enter, aby wysłać" onclick="const f = this.parentElement.querySelector(&quot;[role=textbox]&quot;); sent.push([f.dataset.id, f.innerText]); f.textContent = &quot;&quot;"></div></div></div>';
-window.mount = path => { const id = (/t\\/(\\d+)/.exec(path) || [])[1], c = data.find(x => String(x.id) === id); document.querySelector("[role=main]")?.remove(); if (c) document.getElementById("app").insertAdjacentHTML("beforeend", chatView(c)); };
+const chatView = c => '<div role="main" class="z col main" style="position:absolute;inset:0;width:12px;overflow:hidden"><div role="region" class="write"><div role="textbox" contenteditable="true" aria-label="Napisz do ' + c.name + '" data-id="' + c.id + '"></div><div role="button" class="ic" aria-label="Wyślij kciuk w górę" onclick="sent.push([&quot;KCIUK&quot;])"></div><div role="button" class="ic" aria-label="Naciśnij Enter, aby wysłać" onclick="const f = this.parentElement.querySelector(&quot;[role=textbox]&quot;); if (f.go) return f.go(); sent.push([f.dataset.id, f.innerText]); f.textContent = &quot;&quot;"></div></div></div>';
+window.mount = path => { const id = (/t\\/(\\d+)/.exec(path) || [])[1], c = data.find(x => String(x.id) === id); document.querySelector("[role=main]")?.remove(); if (!c) return;
+  document.getElementById("app").insertAdjacentHTML("beforeend", chatView(c)); wire();
+  if (window.remount) setTimeout(() => { const f = document.querySelector("[role=textbox]"); if (!f) return; const n = document.createElement("div"); for (const a of f.attributes) if (!a.name.startsWith("data-lexical")) n.setAttribute(a.name, a.value); f.replaceWith(n); wire(); }, window.remount); };
+const wire = () => { const f = document.querySelector("[role=textbox]"); if (window.makeEditor && f) makeEditor(f, t => sent.push([f.dataset.id, t])); };
+// Facebook oznacza otwarty czat jako przeczytany dopiero wtedy, gdy ktoś na niego patrzy.
+const look = () => { const c = !document.hidden && data?.find(x => location.pathname.includes("/t/" + x.id)); if (c && c.unread && document.querySelector("[role=main]")) { c.unread = false; setRows(data); } };
+addEventListener("load", () => { document.addEventListener("visibilitychange", () => setTimeout(look, 200)); });
 document.addEventListener("click", e => {
   const a = e.target.closest("a"), more = e.target.closest('[aria-label^="Więcej opcji"]'), item = e.target.closest("[role=menuitem]");
   if (a) { e.preventDefault(); window.opened = a.getAttribute("href"); history.pushState(0, "", opened); setTimeout(() => mount(location.pathname), window.slow || 500); }
-  if (more) { const i = [...document.querySelectorAll('[aria-label^="Więcej opcji"]')].indexOf(more); document.body.insertAdjacentHTML("beforeend", '<div role="menu"><div role="menuitem" data-i="' + i + '">Oznacz jako przeczytane</div><div role="menuitem">Usuń czat</div></div>'); }
+  if (more && !window.noMenu) { const i = [...document.querySelectorAll('[aria-label^="Więcej opcji"]')].indexOf(more); document.body.insertAdjacentHTML("beforeend", '<div role="menu"><div role="menuitem" data-i="' + i + '">Oznacz jako przeczytane</div><div role="menuitem">Usuń czat</div></div>'); }
   if (item) { if (item.dataset.i) { data[+item.dataset.i].unread = false; setRows(data); } else sent.push(["USUNIĘTO"]); document.querySelector("[role=menu]").remove(); }
 });
 addEventListener("popstate", () => mount(location.pathname));

@@ -8,6 +8,7 @@
   const say = (word, data) => console.log("mek:" + token + ":" + word + " " + JSON.stringify(data));
   const PATH = /^\/messages\/(?:e2ee\/)?t\/(\d{1,25})\/?$/;
   const OWN = /^(ty|you)\s*:/i, TYPING = /^(\S+\s+)?(pisze|typing)\s*(…|\.\.\.)?$/i;
+  const SENDING = /^(wysyłanie|sending|nie wysłano|nie udało się wysłać|not sent|couldn.t send)/i; // stan Twojej wiadomości, a nie nowa
   const SEALED = /^(wiadomości i rozmowy są chron|messages and calls are (secured|end))/i;
   const HINT = /^(odpowiedzieć|kontynuować|reply|continue)\s*\?$/i;
   const UNREAD = /nieprzeczytan|unread/i, MUTED = /wycisz|muted/i;
@@ -183,7 +184,7 @@
     for (const row of rows.values()) {
       place++;
       const old = chats.get(row.id);
-      if (TYPING.test(row.text)) continue;
+      if (TYPING.test(row.text) || SENDING.test(row.text)) continue;
       if (row.unread && SEALED.test(row.text)) {
         // Treść jeszcze się odszyfrowuje. Chwilę poczekaj, żeby nie powiadamiać dwa razy.
         const since = waiting.get(row.id) || beat; waiting.set(row.id, since);

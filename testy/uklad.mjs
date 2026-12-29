@@ -117,6 +117,31 @@ await test("strzałka wstecz na stronie: adres zostaje w czacie, a widać listę
   await t.page.evaluate(() => { document.querySelector("[role=navigation].card").style.cssText = "position:absolute;height:0;width:300px"; document.querySelector("[role=main]").style.cssText = ""; }); await t.page.waitForTimeout(700);
   assert.equal((await t.status()).state, "chat"); await t.done();
 });
+// Tak jak na nagraniu z 29.12: Facebook dokłada okno pod stroną i przesuwa je ujemnym marginesem, już po ułożeniu ekranu.
+const ringing = (t, buttons) => t.page.evaluate(b => { const page = document.body.firstElementChild; page.style.marginBottom = "-100vh"; page.insertAdjacentHTML("afterend", '<div id="over" style="position:relative;height:100vh;display:flex;align-items:center;justify-content:center;background:#0009"><div role="dialog" aria-label="Okno" style="width:300px;height:320px;background:#333">' + b.map(x => '<div role="button" aria-label="' + x + '">x</div>').join("") + "</div></div>"); }, buttons);
+const inView = t => t.page.evaluate(() => { const r = document.querySelector("[role=dialog]").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+await test("okno połączenia i inne okna są zawsze widoczne, potem wraca pełny ekran", async () => {
+  for (const [url, body, card] of [[CHAT, strona.chat2, ".main .card"], [LIST, strona.list2, "[role=navigation].card"]]) for (const b of [["Odrzuć", "Zaakceptuj"], ["Anuluj", "Zapisz"]]) {
+    const t = await open(url, html(body)); await t.run(); assert.equal((await t.status()).full, true);
+    await ringing(t, b); await t.page.waitForTimeout(900); assert.equal(await inView(t), true, b[0]);
+    await t.page.evaluate(() => { for (let i = 0; i < 3; i++) app.append(document.createElement("i")); }); await t.page.waitForTimeout(700); assert.equal(await inView(t), true, "nie miga");
+    await t.page.evaluate(() => { over.remove(); document.body.firstElementChild.style.marginBottom = ""; }); await t.page.waitForTimeout(700);
+    const s = await t.status(); assert.deepEqual([s.full, s.undone, s.blocked], [true, 0, ""]); const c = await box(t.page, card); assert.deepEqual([c.x, c.y, c.height], [0, 0, 707]); await t.done();
+  }
+});
+await test("po połączeniu odebranym na liście układ wraca także w niższym oknie", async () => {
+  const t = await open(CHAT, html(strona.chat2)); await t.run(); await ringing(t, ["Odrzuć", "Zaakceptuj"]); await t.page.waitForTimeout(400);
+  await t.page.evaluate(b => { history.pushState(0, "", "/messages/"); app.innerHTML = b; }, strona.list2); await t.page.waitForTimeout(400); assert.equal(await inView(t), true);
+  await t.page.evaluate(() => { over.remove(); document.body.firstElementChild.style.marginBottom = ""; }); await t.page.setViewportSize({ width: 384, height: 670 }); await t.page.waitForTimeout(700);
+  const c = await box(t.page, "[role=navigation].card"); assert.deepEqual([c.x, c.y, c.height], [0, 0, 670]); assert.ok(await t.page.locator("#mek-menu").isVisible()); await t.done();
+});
+await test("informacje o czacie na cały ekran, po powrocie czat bez zmian", async () => {
+  const t = await open(CHAT, html(strona.chat2)); await t.run();
+  await t.page.evaluate(() => { const m = document.querySelector("[role=main]"); m.style.display = "none"; m.insertAdjacentHTML("afterend", '<div id="info" class="z col" style="height:calc(100vh - 88px)"><div class="card col" style="flex:1;margin-left:16px;border-radius:12px;width:368px"><h2>Informacje</h2></div></div>'); }); await t.page.waitForTimeout(700);
+  const c = await box(t.page, "#info .card"); assert.deepEqual([c.x, c.y, c.height], [0, 0, 707]);
+  await t.page.evaluate(() => { info.remove(); document.querySelector("[role=main]").style.display = ""; }); await t.page.waitForTimeout(700);
+  const s = await t.status(); assert.deepEqual([s.full, s.panel, s.undone], [true, 0, 0]); const w = await box(t.page, ".write"); assert.equal(w.y + w.height, 707); await t.done();
+});
 await test("krótka lista też wypełnia ekran", async () => {
   const t = await open(LIST, html(strona.list2.replace(/(<a role="link" href="\/messages\/e2ee[\s\S]*?<\/a>){12}/, m => m.split("</a>").slice(0, 3).join("</a>") + "</a>"))); await t.run();
   assert.equal(await t.page.locator(".rows a").count(), 3); assert.equal((await t.status()).full, true); await t.done();

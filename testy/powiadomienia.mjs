@@ -129,6 +129,11 @@ await test("nieprzeczytana wiadomość i mrugający tytuł: aplikacja nie bierze
   await t.page.waitForTimeout(7000); const alarms = rises.slice(1).filter(r => !stamps.some(s => s >= r - 10000 && s <= r + 7000));
   assert.equal(rises.length, 24); assert.deepEqual(alarms, []); assert.equal(news(t).length, 1); assert.ok(stamps.length < 14); await t.done();
 });
+await test("„Wysyłanie…” po mojej odpowiedzi to nie jest nowa wiadomość", async () => {
+  const t = await open([A, B, C]); await hide(t); await t.set([now(A, "hej", "teraz"), B, C]); await t.set([now(A, "Wysyłanie…", "teraz"), B, C]); await t.set([{ ...A, text: "Ty: siema", age: "teraz" }, B, C]);
+  assert.deepEqual(news(t).map(s => s.text), ["hej"]); assert.equal(t.said.filter(s => s.word === "read").length, 1);
+  await t.set([now(A, "ok", "teraz"), B, C]); assert.deepEqual(news(t).map(s => s.text), ["hej", "ok"]); await t.done();
+});
 await test("raport z wierszem rozmowy dalej bez nazwisk i treści", async () => {
   const t = await open([now(A, "Tajemnica Bartka", "1 min"), B, C]); const text = await t.page.evaluate(source("raport.js"));
   for (const s of ["Zofia", "Testowa", "Klub", "Tajemnica", "Bartk", "jadę", "10000"]) assert.ok(!text.includes(s), s);

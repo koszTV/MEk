@@ -169,19 +169,63 @@
     return true;
   }
 
+  // ---- okna Facebooka ----
+  const windows = () => [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')];
+  const words = d => [...d.querySelectorAll('[role="button"],button')].map(b => (b.getAttribute("aria-label") || "") + " " + b.textContent).join(" ");
+  const isCall = d => { const w = words(d); return /odbierz|akcept|przyjmij|accept|answer/i.test(w) && /odrzu|decline|ignor|reject/i.test(w); };
+  const outside = d => { const r = d.getBoundingClientRect(), y = r.top + r.height / 2; return r.width > 60 && r.height > 60 && (y < 0 || y > innerHeight) && getComputedStyle(d).visibility !== "hidden"; };
+  /** Okno połączenia musi być widać zawsze, a na telefonie nasz układ potrafił je wypchnąć poza ekran.
+   *  Dlatego na czas połączenia układ schodzi z drogi. Tak samo, gdy inne okno wyląduje poza ekranem. */
+  let rescued = null, looked = 0;
+  function giveWay() {
+    const open = windows();
+    if (rescued && !(rescued.isConnected && rescued.getBoundingClientRect().height > 0)) rescued = null;
+    rescued = open.find(isCall) || rescued || (root.hasAttribute("data-mek") && open.find(outside)) || null;
+    if (open.length !== looked) { looked = open.length; if (looked) setTimeout(soon, 500); } // okna wjeżdżają z animacją
+    return !!rescued;
+  }
+
+  // ---- panel informacji o czacie ----
+  let extra = [];
+  const drop = () => { for (const [el, name] of extra) el.removeAttribute(name); extra = []; };
+  function panel(now) {
+    if (now !== "chat" || !root.hasAttribute("data-mek-full") || windows().some(shown) || anchor(now)) return drop();
+    if (extra.length && extra.every(([el]) => el.isConnected)) return;
+    drop();
+    let card = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    while (card && card !== document.body) {
+      const r = card.getBoundingClientRect();
+      if (r.width >= innerWidth * 0.8 && r.height > innerHeight * 0.4 && parseFloat(getComputedStyle(card).borderTopLeftRadius) > 0) break;
+      card = card.parentElement;
+    }
+    if (!card || card === document.body || card.hasAttribute("data-mek-card")) return;
+    const add = (el, name) => { if (!el.hasAttribute(name)) { el.setAttribute(name, ""); extra.push([el, name]); } };
+    const width = card.getBoundingClientRect().width;
+    add(card, "data-mek-card");
+    for (let el = card; el && el !== root; el = el.parentElement) {
+      if (el !== card) add(el, "data-mek-wide");
+      if (el.getBoundingClientRect().height >= innerHeight * 0.6) add(el, "data-mek-tall");
+    }
+    const r = card.getBoundingClientRect();
+    if (Math.abs(r.top) > 2 || Math.abs(r.bottom - innerHeight) > 2 || r.width < width - 2 || root.scrollWidth > innerWidth + 2) drop();
+  }
+
   // Lista zwija się i rozwija samą zmianą stylu, której obserwator treści nie widzi.
-  let sized = null, sizedMain = null;
+  let sized = null, sizedMain = null, away = false;
   const sizes = new ResizeObserver(() => soon());
   function check() {
     const list = side(), main = document.querySelector('[role="main"]');
     if (list !== sized || main !== sizedMain) { sizes.disconnect(); sized = list; sizedMain = main; for (const e of [list, main]) if (e) sizes.observe(e); }
     const now = kind();
-    if (!now) { if (state) { clear(); state = ""; } tell("off"); return; }
+    if (!now) { if (state) { drop(); clear(); state = ""; } tell("off"); return; }
     if (!style.isConnected) (document.head || root).append(style);
-    if (now !== state) { clear(); state = now; blocked = ""; }
+    if (giveWay()) { if (!away) { away = true; drop(); clear(); } return; }
+    if (away) { away = false; state = ""; }          // okno zniknęło: układ wraca, nawet jeśli w trakcie się wycofał
+    if (now !== state) { drop(); clear(); state = now; blocked = ""; }
     if (blocked === now) return;
     if (!root.hasAttribute("data-mek") || marked.some(([el]) => !el.isConnected) || late()) { clear(); if (!apply(now)) return; }
     if (blocked === now) return;
+    panel(now);
     // Pasek aplikacji chowa się dopiero, gdy menu MEK-a jest dostępne na stronie.
     if (now === "list") tell(button() ? "ready" : "nomenu"); else tell(said === "nomenu" ? "nomenu" : "ready");
   }
@@ -193,12 +237,12 @@
   const soon = () => {
     if (timer) return;
     const wait = Math.max(0, last + 150 - performance.now());
-    timer = setTimeout(() => { timer = 0; last = performance.now(); try { check(); } catch (e) { clear(); blocked = state; tell("error"); } }, wait);
+    timer = setTimeout(() => { timer = 0; last = performance.now(); try { check(); } catch (e) { drop(); clear(); blocked = state; tell("error"); } }, wait);
   };
   new MutationObserver(soon).observe(root, { childList: true, subtree: true });
   addEventListener("popstate", soon);
   addEventListener("resize", soon);
-  window.__mekLayout = { check: next => { if (next !== token) { token = next; said = ""; } soon(); }, status: () => ({ state, blocked, said, undone, full: root.hasAttribute("data-mek-full"), why, menu: !!document.getElementById("mek-menu"),
+  window.__mekLayout = { check: next => { if (next !== token) { token = next; said = ""; } soon(); }, status: () => ({ okno: away, panel: extra.length, state, blocked, said, undone, full: root.hasAttribute("data-mek-full"), why, menu: !!document.getElementById("mek-menu"),
     card: cardNow?.isConnected ? ["left", "top", "width", "height"].map(k => Math.round(cardNow.getBoundingClientRect()[k])) : null, marks: [...new Set(marked.map(m => m[1]))].map(n => n.slice(9) + " " + marked.filter(m => m[1] === n).length) }) };
   soon();
 })();

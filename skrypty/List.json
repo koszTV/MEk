@@ -2,9 +2,9 @@
   {
     "file": "layout.js",
     "name": "Układ na telefon",
-    "version": "1.3",
+    "version": "1.4",
     "when": "messages",
-    "changes": "Po powrocie z czatu strzałką lista znów zajmuje cały ekran."
+    "changes": "Okno połączenia jest zawsze widoczne, a po rozmowie wraca pełny ekran. Informacje o czacie też na cały ekran."
   },
   {
     "file": "ukryty.js",
@@ -16,9 +16,9 @@
   {
     "file": "powiadomienia.js",
     "name": "Powiadomienia",
-    "version": "1.3",
+    "version": "1.4",
     "when": "listen",
-    "changes": "Koniec z wibrowaniem w kółko, gdy wiadomość czeka nieprzeczytana."
+    "changes": "„Wysyłanie…” nie udaje już nowej wiadomości."
   },
   {
     "file": "akcje.js",

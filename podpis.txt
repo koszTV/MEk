@@ -1,0 +1,2 @@
+APK signature verified. Certificate SHA-256: ee4c3d054e60e501f2db154f7663c99f7ce6548868c58edc443d9e89bd6e869b
+Podpisane. Odcisk klucza: ee4c3d054e60e501f2db154f7663c99f7ce6548868c58edc443d9e89bd6e869b

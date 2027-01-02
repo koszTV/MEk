@@ -57,8 +57,8 @@ internal class Notifier(private val context: Context) {
         val id = data.optString("id"); val path = data.optString("path")
         val name = data.optString("name").trim().take(100); val text = data.optString("text").trim().take(500).ifEmpty { "Nowa wiadomość" }
         if (!Site.isChat(path) || !Site.sameChat(path, "/messages/t/$id") || name.isEmpty()) return false
+        if (data.optBoolean("call")) { ring(id, path, name, data.optString("face")); return true } // wyciszenie dotyczy tylko wiadomości
         if (muted(id)) return false
-        if (data.optBoolean("call")) { ring(id, path, name, data.optString("face")); return true }
         val mark = digest("$id\n$text")
         if (last.getString(id, null) == mark && !data.optBoolean("again")) return false
         val edit = last.edit()
@@ -143,14 +143,14 @@ internal class Notifier(private val context: Context) {
     fun mutedCount() = mutes.all.values.count { (it as? Long ?: 0L) > System.currentTimeMillis() }
     fun unmuteAll() = mutes.edit().clear().apply()
 
-    /** Wycisza czat w MEK-u, nie na Facebooku. */
+    /** Wycisza wiadomości z czatu w MEK-u, nie na Facebooku. Połączenia dalej dzwonią. */
     fun mute(id: String) {
         val edit = mutes.edit()
         mutes.all.forEach { (key, until) -> if ((until as? Long ?: 0L) < System.currentTimeMillis()) edit.remove(key) }
         edit.putLong(id, System.currentTimeMillis() + 8 * 3_600_000L).apply()
         read(id); hush(id, false)
         Journal.add(context, "czat wyciszony na 8 godzin")
-        Toast.makeText(context, "MEK wyciszył ten czat na 8 godzin", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, "Wiadomości z tego czatu wyciszone na 8 godzin. Połączenia dalej dzwonią.", Toast.LENGTH_LONG).show()
     }
 
     // ---- połączenia ----
@@ -160,6 +160,11 @@ internal class Notifier(private val context: Context) {
     fun mayAnswer(key: String?) = key == secret
 
     private var ringing: Chat? = null
+    class Caller(val id: String, val name: String, val face: Bitmap)
+    /** Kto właśnie dzwoni. Null: nikt. */
+    fun caller() = ringing?.let { Caller(it.id, it.name, it.face ?: initials(it.name)) }
+    fun answerIntent() = ringing?.let { callIntent(it, true) }
+    var onRing: (() -> Unit)? = null
     private val ringOut = Runnable { ringing?.let { hush(it.id, true) } }
 
     private fun ring(id: String, path: String, name: String, url: String) {
@@ -171,16 +176,22 @@ internal class Notifier(private val context: Context) {
         main.removeCallbacks(ringOut); main.postDelayed(ringOut, 60_000L)
     }
 
+    private fun callIntent(chat: Chat, answer: Boolean) = extras(Intent(context, MainActivity::class.java), chat).apply { if (answer) putExtra(ANSWER, secret) }
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
     private fun postCall(chat: Chat) {
-        fun open(answer: Boolean) = PendingIntent.getActivity(context, if (answer) 2 else 1, extras(Intent(context, MainActivity::class.java), chat).apply { if (answer) putExtra(ANSWER, secret) }
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        fun open(answer: Boolean) = PendingIntent.getActivity(context, if (answer) 2 else 1, callIntent(chat, answer), flags)
+        // Przy zgaszonym albo zablokowanym ekranie Android otwiera to okno, a w trakcie używania telefonu pokazuje zwykły dymek.
+        val full = PendingIntent.getActivity(context, 3, Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION), flags)
         val icon = Icon.createWithResource(context, R.drawable.ic_status)
         val note = Notification.Builder(context, CALLS).setSmallIcon(R.drawable.ic_status).setColor(0xFFFFB454.toInt()).setGroup("rozmowa")
             .setLargeIcon(chat.face ?: initials(chat.name)).setContentTitle(chat.name).setContentText("Dzwoni do Ciebie").setCategory(Notification.CATEGORY_CALL)
-            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open(false)).setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open(false)).setFullScreenIntent(full, true).setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(action(DECLINE, "Odrzuć", chat)).addAction(Notification.Action.Builder(icon, "Odbierz", open(true)).build()).build()
         note.flags = note.flags or Notification.FLAG_INSISTENT // dzwoni, dopóki nie odbierzesz albo strona nie zamilknie
         manager.notify(chat.id, CALL_ID, note)
+        onRing?.invoke()
     }
 
     /** Koniec dzwonienia. [missed]: nikt nie odebrał, więc zostaje ślad. */
@@ -189,6 +200,7 @@ internal class Notifier(private val context: Context) {
         ringing = null
         main.removeCallbacks(ringOut)
         manager.cancel(id, CALL_ID)
+        onRing?.invoke()
         if (missed && !Page.visible) { add(chat, "📞 Nieodebrane połączenie", false); post(chat, true) }
     }
 
@@ -199,6 +211,9 @@ internal class Notifier(private val context: Context) {
         hush(id, false)
         Page.press("decline") { if (!it) Toast.makeText(context, "Nie udało się odrzucić. Połączenie mogło się skończyć.", Toast.LENGTH_LONG).show(); Journal.add(context, "odrzucenie połączenia: ${if (it) "tak" else "nie"}") }
     }
+
+    /** Od Androida 14 okno połączenia na blokadzie wymaga osobnej zgody. */
+    fun mayFillScreen() = Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()
 
     private fun showing(id: String) = runCatching { manager.activeNotifications.any { it.tag == id } }.getOrDefault(false)
 

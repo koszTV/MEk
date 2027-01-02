@@ -2,9 +2,9 @@
   {
     "file": "layout.js",
     "name": "Układ na telefon",
-    "version": "1.4",
+    "version": "1.5",
     "when": "messages",
-    "changes": "Okno połączenia jest zawsze widoczne, a po rozmowie wraca pełny ekran. Informacje o czacie też na cały ekran."
+    "changes": "Nowa wiadomość i informacje o czacie na cały ekran."
   },
   {
     "file": "ukryty.js",
@@ -16,9 +16,9 @@
   {
     "file": "powiadomienia.js",
     "name": "Powiadomienia",
-    "version": "1.4",
+    "version": "1.5",
     "when": "listen",
-    "changes": "„Wysyłanie…” nie udaje już nowej wiadomości."
+    "changes": "Ktoś z wyciszonego czatu dalej może się dodzwonić. Wyciszone są tylko wiadomości."
   },
   {
     "file": "akcje.js",

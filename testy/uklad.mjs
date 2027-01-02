@@ -142,6 +142,36 @@ await test("informacje o czacie na cały ekran, po powrocie czat bez zmian", asy
   await t.page.evaluate(() => { info.remove(); document.querySelector("[role=main]").style.display = ""; }); await t.page.waitForTimeout(700);
   const s = await t.status(); assert.deepEqual([s.full, s.panel, s.undone], [true, 0, 0]); const w = await box(t.page, ".write"); assert.equal(w.y + w.height, 707); await t.done();
 });
+const NEW = "https://www.facebook.com/messages/new/";
+await test("nowa wiadomość na cały ekran, podpowiedzi widać i da się je przewinąć, także z klawiaturą", async () => {
+  for (const height of [707, 440]) {
+    const t = await open(NEW, html(strona.new2)); await t.page.setViewportSize({ width: 384, height }); await t.run();
+    const s = await t.status(), c = await box(t.page, ".to"); assert.deepEqual([s.state, s.full, s.undone, c.x, c.y, c.width, c.height], ["new", true, 0, 0, 0, 384, height]);
+    assert.ok(await t.page.locator("[role=main] [aria-label='Wstecz']").isVisible()); assert.equal(t.said.at(-1), "ready");
+    const top = await t.page.evaluate(() => { const r = document.querySelector("[role=option]").getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e.getAttribute("role"); }); assert.equal(top, "option");
+    await t.page.locator("[role=option]").last().scrollIntoViewIfNeeded(); const last = await box(t.page, "[role=option] >> nth=-1"); assert.ok(last.y + last.height <= height + 1, "ostatnia podpowiedź");
+    await t.page.locator("[role=combobox][aria-label^='Wyślij']").tap(); await t.page.keyboard.type("Zo"); assert.equal(await t.page.locator("[role=combobox][aria-label^='Wyślij']").inputValue(), "Zo"); await t.done();
+  }
+});
+await test("lista → nowa wiadomość → czat → lista: każdy ekran pełny", async () => {
+  const t = await open(LIST, html(strona.list2)); await t.run();
+  for (const [url, body, state, card] of [[NEW, strona.new2, "new", ".to"], [CHAT, strona.chat2, "chat", ".main .card"], [LIST, strona.list2, "list", "[role=navigation].card"], [NEW, strona.new2, "new", ".to"], [LIST, strona.list2, "list", "[role=navigation].card"]]) {
+    await t.page.evaluate(([u, b]) => { history.pushState(0, "", u); app.innerHTML = b; }, [url, body]); await t.page.waitForTimeout(450);
+    const s = await t.status(), c = await box(t.page, card); assert.deepEqual([s.state, s.full, s.undone, c.x, c.y, c.height], [state, true, 0, 0, 0, 707]);
+  }
+  await t.done();
+});
+await test("prawdziwe informacje o czacie: zwinięty czat pod panelem nie przeszkadza, po zamknięciu czat znów pełny", async () => {
+  // Raz panel otwarty w trakcie czatu, raz od razu po wczytaniu strony.
+  for (const first of [strona.chat2, strona.info2]) {
+    const t = await open(CHAT, html(first)); await t.run();
+    await t.page.evaluate(b => { app.innerHTML = b; }, strona.info2); await t.page.waitForTimeout(700);
+    const c = await box(t.page, ".info"); assert.deepEqual([c.x, c.y, c.width, c.height], [0, 0, 384, 707]);
+    assert.ok(await t.page.locator(".info [aria-label='Wstecz']").isVisible()); assert.equal(await t.page.evaluate(() => document.documentElement.scrollWidth), 384);
+    await t.page.evaluate(b => { app.innerHTML = b; }, strona.chat2); await t.page.waitForTimeout(700);
+    const s = await t.status(), w = await box(t.page, ".write"); assert.deepEqual([s.full, s.panel, s.undone, w.y + w.height], [true, 0, 0, 707]); await t.done();
+  }
+});
 await test("krótka lista też wypełnia ekran", async () => {
   const t = await open(LIST, html(strona.list2.replace(/(<a role="link" href="\/messages\/e2ee[\s\S]*?<\/a>){12}/, m => m.split("</a>").slice(0, 3).join("</a>") + "</a>"))); await t.run();
   assert.equal(await t.page.locator(".rows a").count(), 3); assert.equal((await t.status()).full, true); await t.done();

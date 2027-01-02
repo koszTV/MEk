@@ -10,7 +10,7 @@ sleep 60 # świeży system aktualizuje jeszcze własne pakiety, także WebView
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb logcat -c
 failed=0
-for name in realSite layoutOnThePhone signedScriptUpdate notificationsWhileAway buttonsInNotifications pageGetsMicrophoneAndCamera pageHasNoBridgeAndAsksForAFile pickedPhotoReachesThePage keyboardDoesNotCoverTheField menuOpens comesBackAfterNoInternet loginSurvives1 loginSurvives2; do
+for name in realSite layoutOnThePhone signedScriptUpdate notificationsWhileAway buttonsInNotifications pageGetsMicrophoneAndCamera pageHasNoBridgeAndAsksForAFile pickedPhotoReachesThePage savedFileArrivesWhole callOnLockedScreen keyboardDoesNotCoverTheField menuOpens comesBackAfterNoInternet loginSurvives1 loginSurvives2; do
   out="$(timeout 900 adb shell am instrument -w -e class "com.mek.app.PhoneTest#$name" $id.test/androidx.test.runner.AndroidJUnitRunner 2>&1)"
   if grep -q "OK (1 test)" <<<"$out"; then echo "PASS $name"; else echo "FAIL $name"; echo "$out" | head -40; failed=1; fi
   timeout 20 adb shell am force-stop $id

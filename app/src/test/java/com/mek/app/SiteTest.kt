@@ -53,6 +53,24 @@ class SiteTest {
         for (bad in listOf("", "http://scontent.fbcdn.net/a", "https://fbcdn.net.evil.pl/a.jpg", "https://evil.pl/fbcdn.net", "https://a@scontent.fbcdn.net/a", "https://scontent.fbcdn.net:8443/a")) assertFalse(bad, Notifier.mayLoad(bad))
     }
 
+    @Test fun filesOnlyFromFacebookServers() {
+        assertTrue(Site.isFile("https", "scontent-waw2-1.xx.fbcdn.net")); assertTrue(Site.isFile("https", "cdn.fbsbx.com"))
+        for (other in listOf("www.facebook.com", "fbcdn.net.evil.pl", "evilfbcdn.net", null)) assertFalse("$other", Site.isFile("https", other))
+        assertFalse(Site.isFile("http", "cdn.fbsbx.com"))
+        assertTrue(Site.mayFetch("https", "www.facebook.com", -1)); assertTrue(Site.mayFetch("https", "cdn.fbsbx.com", 443))
+        assertFalse(Site.mayFetch("https", "cdn.fbsbx.com", 8443)); assertFalse(Site.mayFetch("http", "cdn.fbsbx.com", -1)); assertFalse(Site.mayFetch("https", "example.com", -1))
+    }
+
+    @Test fun namesOfSavedFiles() {
+        val day = "2027-01-02 20.15.03"
+        assertEquals("plan zajęć.pdf", Site.fileName("plan zajęć.pdf", "pdf", day))
+        assertEquals("Messenger $day.jpg", Site.fileName("", "jpg", day))
+        assertEquals("zdjęcie.jpg", Site.fileName("zdjęcie", "jpg", day))
+        assertEquals("etc passwd.txt", Site.fileName("../../etc/passwd", "txt", day))
+        assertEquals("a b c.bin", Site.fileName("a:b\n c", "bin", day))
+        assertTrue(Site.fileName("x".repeat(500) + ".mp4", "mp4", day).let { it.length <= 120 && it.endsWith(".mp4") })
+    }
+
     @Test fun kindsOfPages() {
         val www = "www.facebook.com"
         assertEquals("logowanie", Site.kind(www, "/login/"))

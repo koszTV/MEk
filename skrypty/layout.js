@@ -18,6 +18,7 @@
     html[data-mek] [data-mek-wide]{padding-left:0 !important;padding-right:0 !important;margin-left:0 !important;margin-right:0 !important;max-width:none !important}
     html[data-mek][data-mek-full] [data-mek-tall]{height:100vh !important;min-height:0 !important;max-height:none !important;padding-top:0 !important;padding-bottom:0 !important;margin-top:0 !important;margin-bottom:0 !important}
     html[data-mek][data-mek-full]{overflow:hidden !important}
+    html[data-mek="new"][data-mek-full]{overflow:hidden auto !important}
     html[data-mek][data-mek-full] [data-mek-pull]{margin-bottom:-100vh !important}
     html[data-mek] [data-mek-card]{margin-left:0 !important;margin-right:0 !important;border-radius:0 !important;box-shadow:none !important}
     #mek-menu{all:unset;box-sizing:border-box;position:absolute;z-index:1;width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(128,128,128,.22);color:#ffb454}
@@ -39,14 +40,16 @@
   const kind = () => {
     if (location.hostname !== "www.facebook.com" || !/^\/messages(\/|$)/.test(location.pathname)) return "";
     if (document.querySelector('input[type="password"]')) return "";
+    if (/^\/messages\/new(\/|$)/.test(location.pathname)) return listOpen() ? "list" : "new";
     if (!/^\/messages\/(e2ee\/)?t\/[^/]+/.test(location.pathname)) return "list";
     // Strzałka wstecz na stronie pokazuje listę, ale adres zostaje w czacie. Liczy się to, co widać.
     return listOpen() ? "list" : "chat";
   };
   const tell = word => { if (word !== said) { said = word; say(word); } };
 
-  /** Element, którego szukamy na danym ekranie: lista rozmów albo pole pisania. */
+  /** Element, którego szukamy na danym ekranie: lista rozmów, pole pisania albo pole „Do:”. */
   const anchor = now => {
+    if (now === "new") return [...document.querySelectorAll('[role="main"] input,[role="main"] ' + FIELD)].find(shown);
     if (now === "chat") return [...document.querySelectorAll(FIELD)].filter(shown).pop();
     const links = threads();
     if (links.length < 2) return null;
@@ -76,13 +79,16 @@
   const mark = (el, name) => { el.setAttribute(name, ""); marked.push([el, name]); };
   const clear = () => { for (const [el, name] of marked) el.removeAttribute(name); marked = []; root.removeAttribute("data-mek"); root.removeAttribute("data-mek-full"); };
 
+  /** Czy środek elementu naprawdę widać, a nie coś, co leży na nim. */
+  const onTop = el => {
+    const r = el.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!top && (el.contains(top) || top.contains(el));
+  };
   const score = now => {
     const a = anchor(now);
     if (!a) return -1;
     if (now === "list") return threads().length;
-    const r = a.getBoundingClientRect();
-    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return r.bottom <= innerHeight + 1 && top && (a.contains(top) || top.contains(a)) ? 1 : 0;
+    return a.getBoundingClientRect().bottom <= innerHeight + 1 && onTop(a) ? 1 : 0;
   };
 
   function apply(now) {
@@ -119,8 +125,9 @@
       root.setAttribute("data-mek-full", "");
       const r = card.getBoundingClientRect();
       // Pełna wysokość zostaje tylko wtedy, gdy karta wypełnia ekran, a jej środek urósł razem z nią.
-      const off = [["top", Math.abs(r.top) > 2], ["bottom", Math.abs(r.bottom - innerHeight) > 2], ["inside", Math.abs(bottom(card) - bottom(inside) - under) > 6],
-        ["scroll", root.scrollHeight > innerHeight + 2], ["score", score(now) < before]].filter(x => x[1]).map(x => x[0]);
+      // Pole „Do:” jest u góry, a podpowiedzi mogą wystawać poza kartę, więc tam liczy się sama karta.
+      const off = [["top", Math.abs(r.top) > 2], ["bottom", Math.abs(r.bottom - innerHeight) > 2], ["inside", now !== "new" && Math.abs(bottom(card) - bottom(inside) - under) > 6],
+        ["scroll", now !== "new" && root.scrollHeight > innerHeight + 2], ["score", score(now) < before]].filter(x => x[1]).map(x => x[0]);
       why = off.join(" ");
       if (off.length) root.removeAttribute("data-mek-full");
     }
@@ -188,8 +195,10 @@
   // ---- panel informacji o czacie ----
   let extra = [];
   const drop = () => { for (const [el, name] of extra) el.removeAttribute(name); extra = []; };
+  /** Facebook nie usuwa czatu pod panelem, tylko go zwija, więc pole pisania dalej jest na stronie, ale zasłonięte. */
+  const covered = () => { const field = anchor("chat"); return !field || !onTop(field); };
   function panel(now) {
-    if (now !== "chat" || !root.hasAttribute("data-mek-full") || windows().some(shown) || anchor(now)) return drop();
+    if (now !== "chat" || !root.hasAttribute("data-mek") || windows().some(shown) || !covered()) return drop();
     if (extra.length && extra.every(([el]) => el.isConnected)) return;
     drop();
     let card = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
@@ -200,14 +209,15 @@
     }
     if (!card || card === document.body || card.hasAttribute("data-mek-card")) return;
     const add = (el, name) => { if (!el.hasAttribute(name)) { el.setAttribute(name, ""); extra.push([el, name]); } };
-    const width = card.getBoundingClientRect().width;
+    const width = card.getBoundingClientRect().width, had = root.hasAttribute("data-mek-full");
+    root.setAttribute("data-mek-full", "");
     add(card, "data-mek-card");
     for (let el = card; el && el !== root; el = el.parentElement) {
       if (el !== card) add(el, "data-mek-wide");
       if (el.getBoundingClientRect().height >= innerHeight * 0.6) add(el, "data-mek-tall");
     }
     const r = card.getBoundingClientRect();
-    if (Math.abs(r.top) > 2 || Math.abs(r.bottom - innerHeight) > 2 || r.width < width - 2 || root.scrollWidth > innerWidth + 2) drop();
+    if (Math.abs(r.top) > 2 || Math.abs(r.bottom - innerHeight) > 2 || r.width < width - 2 || root.scrollWidth > innerWidth + 2) { drop(); if (!had) root.removeAttribute("data-mek-full"); }
   }
 
   // Lista zwija się i rozwija samą zmianą stylu, której obserwator treści nie widzi.
@@ -225,7 +235,9 @@
     if (blocked === now) return;
     if (!root.hasAttribute("data-mek") || marked.some(([el]) => !el.isConnected) || late()) { clear(); if (!apply(now)) return; }
     if (blocked === now) return;
+    const open = extra.length > 0;
     panel(now);
+    if (open && !extra.length) { clear(); if (!apply(now) || blocked === now) return; } // panel zniknął: czat mierzymy od nowa
     // Pasek aplikacji chowa się dopiero, gdy menu MEK-a jest dostępne na stronie.
     if (now === "list") tell(button() ? "ready" : "nomenu"); else tell(said === "nomenu" ? "nomenu" : "ready");
   }

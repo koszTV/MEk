@@ -93,6 +93,12 @@ await test("połączenie z tytułu dzwoni raz, z nazwą i właściwym czatem", a
   await t.set([{ ...M, text: "Nieodebrane połączenie od: Marek", age: "teraz" }, A, B]);
   assert.equal(news(t).length, 1); await t.done();
 });
+await test("wyciszony czat: wiadomość milczy, a połączenie dzwoni", async () => {
+  const t = await open([A, B, M]); await hide(t);
+  const quiet = list => t.page.evaluate(h => { document.querySelector(".rows").innerHTML = h; document.querySelectorAll(".rows a").forEach(a => { if (a.textContent.includes("Marek")) a.insertAdjacentHTML("beforeend", '<svg aria-label="Wyciszono"></svg>'); }); }, strona.rows(list));
+  await quiet([now(M, "hej", "teraz"), A, B]); await t.page.waitForTimeout(1100); assert.deepEqual(news(t), []);
+  await flash(t, "Marek Próbny dzwoni do Ciebie", 4); assert.deepEqual(news(t).map(s => [s.id, s.text, s.call]), [["100002", "Dzwoni do Ciebie", true]]); await t.done();
+});
 await test("samo imię: działa przy jednej rozmowie, przy dwóch decyduje najświeższa", async () => {
   let t = await open([A, B, M]); await hide(t); await flash(t, "Marek dzwoni"); assert.deepEqual(news(t).map(s => s.id), ["100002"]); await t.done();
   t = await open([A, B, C]); await hide(t); await flash(t, "Zofia dzwoni"); assert.deepEqual(news(t), []);

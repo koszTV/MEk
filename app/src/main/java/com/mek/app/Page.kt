@@ -57,6 +57,8 @@ internal object Page {
         fun record(request: PermissionRequest)
         fun recordCanceled(request: PermissionRequest)
         fun say(text: String)
+        /** Pyta, gdzie zapisać plik. Odpowiedź trafia do [Downloads.saveTo]. */
+        fun where(name: String, mime: String): Boolean
         /** Okno rozmowy głosowej lub wideo nad listą. Null: rozmowa skończona. */
         fun call(view: WebView?)
         /** True, gdy okno rozmowy zasłania listę. */
@@ -64,6 +66,9 @@ internal object Page {
     }
 
     private lateinit var app: Context
+    val context: Context get() = app
+    fun tell(text: String) { screen?.say(text) }
+    fun askWhere(name: String, mime: String) = screen?.where(name, mime) ?: false
     lateinit var store: PackStore private set
     lateinit var pack: Pack
     lateinit var notifier: Notifier private set
@@ -216,17 +221,18 @@ internal object Page {
             setSupportMultipleWindows(callWindow)
             userAgentString = Site.desktopAgent(WebSettings.getDefaultUserAgent(app))
         }
-        page.setDownloadListener { _, _, _, _, _ ->
-            note("pobieranie pliku (jeszcze nieobsługiwane)")
-            screen?.say("Pobierania plików jeszcze nie ma")
-        }
+        page.setDownloadListener { url, agent, disposition, mime, _ -> if (visible && page === view) Downloads.start(page, url, agent, disposition, mime) }
         page.webViewClient = Client()
         page.webChromeClient = Chrome()
     }
 
+    private fun file(page: WebView, uri: Uri) = Downloads.start(page, uri.toString(), page.settings.userAgentString, null, null)
+
     private class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(from: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
+            // Plik otwarty na miejscu strony zabrałby całą listę rozmów, więc go zapisujemy.
+            if (request.isForMainFrame && request.hasGesture() && from === view && visible && mayAddOn() && Site.isFile(uri.scheme, uri.host)) { file(from, uri); return true }
             if (!request.isForMainFrame || Site.isOwn(uri.scheme, uri.host)) return false
             val window = screen?.takeIf { visible } ?: return true // w tle niczego nie otwieramy
             if (uri.scheme == "https" || uri.scheme == "http") {
@@ -441,6 +447,7 @@ internal object Page {
         val page = view ?: return
         if (!mayAddOn()) return
         val listen = ListenService.enabled(app)
+        page.evaluateJavascript(Downloads.KEEP, null)
         for (script in pack.scripts) {
             if (script.whenRun == "messages" && layout || script.whenRun == "listen" && listen) page.evaluateJavascript(guarded(script.code), null)
         }
@@ -471,12 +478,13 @@ internal object Page {
         when (word) {
             "menu" -> if (mayAddOn()) screen?.menu()
             "ready" -> if (mayAddOn()) screen?.bar(false)
-            "off", "nomenu", "error", "undone-list", "undone-chat" -> {
+            "off", "nomenu", "error", "undone-list", "undone-chat", "undone-new" -> {
                 screen?.bar(true)
                 if (word != "off") note("układ: " + when (word) {
                     "nomenu" -> "brak miejsca na przycisk menu"
                     "error" -> "błąd, wyłączony na tym ekranie"
                     "undone-list" -> "wycofany na liście"
+                    "undone-new" -> "wycofany na ekranie nowej wiadomości"
                     else -> "wycofany w czacie"
                 })
             }
@@ -527,7 +535,8 @@ internal object Page {
         val stay = inCall && Site.isOwn(uri.scheme, uri.host)
         if (stay) return false // rozmowa sama przechodzi na kolejne strony, np. po zakończeniu
         val window = screen
-        if (Site.isOwn(uri.scheme, uri.host)) view?.loadUrl(uri.toString())
+        if (Site.isFile(uri.scheme, uri.host)) view?.let { file(it, uri) }
+        else if (Site.isOwn(uri.scheme, uri.host)) view?.loadUrl(uri.toString())
         else if (uri.scheme == "https" || uri.scheme == "http") {
             note("link otwarty w przeglądarce")
             runCatching { window?.activity?.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }

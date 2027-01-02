@@ -11,6 +11,19 @@ internal object Site {
         scheme.equals("https", true) && host != null &&
             OWN.any { host.equals(it, true) || host.endsWith(".$it", true) }
 
+    /** Serwery, na których Facebook trzyma same pliki: zdjęcia, filmy i dokumenty. */
+    fun isFile(scheme: String?, host: String?): Boolean =
+        isOwn(scheme, host) && listOf("fbsbx.com", "fbcdn.net").any { host!!.endsWith(".$it", true) }
+
+    /** Skąd wolno pobrać plik. Ciasteczka idą tylko tam, więc każde przekierowanie sprawdzamy od nowa. */
+    fun mayFetch(scheme: String?, host: String?, port: Int): Boolean = isOwn(scheme, host) && (port == -1 || port == 443)
+
+    /** Nazwa bez znaków, których nie przyjmie telefon ani komputer. */
+    fun fileName(name: String, extension: String, date: String): String {
+        val base = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim(' ', '.').takeLast(120).ifEmpty { "Messenger $date" }
+        return if (extension.isEmpty() || Regex(".+\\.[A-Za-z0-9]{1,8}").matches(base) && name.isNotEmpty()) base else "$base.$extension"
+    }
+
     /** Mikrofon i kamerę dostaje tylko sama strona rozmów. */
     fun mayRecord(scheme: String?, host: String?, port: Int): Boolean =
         scheme.equals("https", true) && (port == -1 || port == 443) &&

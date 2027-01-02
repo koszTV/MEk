@@ -261,12 +261,21 @@ class PhoneTest {
         assertNull(app.getSystemService(NotificationManager::class.java).activeNotifications.firstOrNull { it.id == Notifier.UNKNOWN })
         js("clearInterval(blink), document.title = 'Messenger'")
 
+        // Wyciszone są tylko wiadomości: ktoś z wyciszonego czatu dalej może się dodzwonić.
+        rows(zofia, klub)
+        js("ring('Zofia Testowa')")
+        until(15, "dzwonek z wyciszonego czatu") { note("100000", Notifier.CALL_ID) != null }
+        js("hang()")
+        until(15, "koniec dzwonka z wyciszonego czatu") { note("100000", Notifier.CALL_ID) == null }
+        SystemClock.sleep(9000L)
+
         // Połączenie: dzwonek, Odrzuć.
         rows(zofia, klub)
         js("ring('Klub Wędkarski')")
         until(15, "dzwonek") { note("100001", Notifier.CALL_ID) != null }
         val call = note("100001", Notifier.CALL_ID)!!
         assertEquals(Notifier.CALLS, call.channelId); assertEquals(listOf("Odrzuć", "Odbierz"), call.actions.map { it.title.toString() })
+        assertNotNull("okno na zablokowany ekran", call.fullScreenIntent)
         assertTrue("dzwoni ciągle", call.flags and Notification.FLAG_INSISTENT != 0)
         SystemClock.sleep(1500L); picture("dzwonek")
         call.actions[0].actionIntent.send()
@@ -451,6 +460,56 @@ class PhoneTest {
             app.contentResolver.delete(uri, null, null)
         }
         instrumentation.runOnMainSync { activity.finish() }
+    }
+
+    /** Plik, który istnieje tylko w pamięci strony, ma dojść w całości, choć strona od razu go zwalnia. Okno wyboru miejsca zastępuje test. */
+    @Test fun savedFileArrivesWhole() {
+        val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "mek-test.bin"); put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+        })!!
+        val filter = IntentFilter(Intent.ACTION_CREATE_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); addDataType("*/*") }
+        val monitor = instrumentation.addMonitor(filter, Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri)), true)
+        try {
+            Journal.clear(app)
+            open()
+            fake("<a id=mek download='plan.bin' style='position:fixed;left:0;top:0;width:100%;height:100%'>plik</a>")
+            js(Downloads.KEEP)
+            js("(() => { const b = new Uint8Array(1000000); for (let i = 0; i < b.length; i++) b[i] = i % 251; const u = URL.createObjectURL(new Blob([b], { type: 'application/pdf' })); mek.href = u; mek.addEventListener('click', () => setTimeout(() => URL.revokeObjectURL(u), 0)); })()")
+            tapPage(0.5f)
+            until(40, "zapisany plik") { journal("plik zapisany") }
+            val saved = app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            assertEquals(1_000_000, saved.size)
+            assertTrue("zawartość bez zmian", saved.indices.all { saved[it] == (it % 251).toByte() })
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            app.contentResolver.delete(uri, null, null)
+        }
+        main { activity.finish() }
+    }
+
+    /** Na zablokowanym ekranie widać, kto dzwoni, ale nie widać rozmów. */
+    @Test fun callOnLockedScreen() {
+        instrumentation.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.POST_NOTIFICATIONS")
+        shell("appops set ${app.packageName} USE_FULL_SCREEN_INTENT allow")
+        fun top() = shell("dumpsys activity activities").lines().filter { "ResumedActivity" in it }.joinToString()
+        open()
+        try {
+            shell("input keyevent KEYCODE_HOME")
+            until(20, "zejście z ekranu") { var v = true; main { v = Page.visible }; !v }
+            shell("input keyevent KEYCODE_SLEEP"); SystemClock.sleep(4000L)
+            main { Page.notifier.news(JSONObject().put("id", "100001").put("path", "/messages/t/100001/").put("name", "Klub Wędkarski").put("call", true)) }
+            until(20, "okno połączenia") { "CallActivity" in top() }
+            until(10, "kto dzwoni") { find("Klub Wędkarski") != null && find("Odbierz") != null && find("Odrzuć") != null }
+            SystemClock.sleep(1000L); picture("polaczenie-blokada")
+            main { assertFalse("rozmów nie widać", Page.visible) }
+            main { Page.notifier.hush("100001", false) }
+            until(15, "okno znika po połączeniu") { "CallActivity" !in top() }
+            assertNull(note("100001", Notifier.CALL_ID))
+        } finally {
+            main { Page.notifier.hush("100001", false) }
+            shell("input keyevent KEYCODE_WAKEUP"); shell("wm dismiss-keyguard"); SystemClock.sleep(1500L)
+        }
+        main { activity.finish() }
     }
 
     /** Pole pisania na dole ma zostać nad klawiaturą, a wpisany tekst ma być cały. */

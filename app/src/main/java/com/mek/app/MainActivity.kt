@@ -114,6 +114,10 @@ internal class MainActivity : Activity(), Page.Screen {
     }
     override fun say(text: String) = toast(text)
 
+    override fun where(name: String, mime: String): Boolean = runCatching {
+        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name), SAVE)
+    }.isSuccess
+
     override fun files(callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
         files?.onReceiveValue(null)
         files = callback
@@ -182,6 +186,7 @@ internal class MainActivity : Activity(), Page.Screen {
 
     @Deprecated("Bez biblioteki AndroidX")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code == SAVE) return Downloads.saveTo(data?.data?.takeIf { result == RESULT_OK })
         if (code != PICK) return
         val clip = data?.clipData
         val picked = when {
@@ -254,6 +259,9 @@ internal class MainActivity : Activity(), Page.Screen {
             if (muted == 0) null else "Wyciszone w MEK-u: $muted → włącz z powrotem" to { Page.notifier.unmuteAll(); toast("Wyciszenia wyłączone") },
             "Pokaż próbne powiadomienie" to { Page.notifier.example() },
             if (unrestricted()) null else "Zezwól na pracę bez oszczędzania baterii" to { askBattery() },
+            if (Page.notifier.mayFillScreen()) null else "Zezwól na okno połączenia na zablokowanym ekranie" to {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+            },
             "Ustawienia powiadomień Androida" to { startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)) },
             "Wyłącz powiadomienia" to { ListenService.enable(this, false); toast("Powiadomienia wyłączone") }
         )
@@ -341,5 +349,6 @@ internal class MainActivity : Activity(), Page.Screen {
         const val PICK = 1
         const val RECORD = 2
         const val NOTIFY = 3
+        const val SAVE = 4
     }
 }

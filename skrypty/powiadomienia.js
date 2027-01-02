@@ -158,7 +158,11 @@
     if (!pending) return;
     const wait = Date.now() - pending.at, row = who(pending.text);
     if (pending.call) {
-      if (row) { if (!row.muted) call(row, pending.text, !/nieodebran|missed|dzwonił/i.test(pending.text) && (dialogSeen || Date.now() - ringTitle < 3500)); pending = null; } // dzwoni tylko to, co trwa
+      if (row) { // dzwoni tylko to, co trwa, także w czacie z wyciszonymi wiadomościami
+        const rings = !/nieodebran|missed|dzwonił/i.test(pending.text) && (dialogSeen || Date.now() - ringTitle < 3500);
+        if (rings || !row.muted) call(row, pending.text, rings);
+        pending = null;
+      }
     } else if (newsAt >= pending.at - 5000) pending = null; // lista rozmów już o tym powiedziała
     else if (wait > 6000) {
       if (row && !row.muted) { sent++; newsAt = Date.now(); say("news", { id: row.id, path: row.path, name: row.name, text: pending.text, face: row.face, again: true }); }

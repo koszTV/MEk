@@ -88,6 +88,8 @@ internal object Page {
     private var failures = 0
     private var broken: String? = null // adres, który się nie wczytał
     private var brokenAt = -10_000L
+    private var tryingAt = 0L // trwa łączenie, 0: nie
+    var patience = 30_000L // tyle czekamy na odpowiedź, przy kolejnych próbach dłużej
     private var deaf = 0
     private var awayAt = 0L
     private var worst = 0L
@@ -135,7 +137,7 @@ internal object Page {
             fresh.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             fresh.layout(0, 0, w, h)
         }
-        fresh.loadUrl(Site.START)
+        attempt(Site.START)
         handler.removeCallbacks(tick); handler.postDelayed(tick, TICK)
     }
 
@@ -165,7 +167,7 @@ internal object Page {
 
     fun close() {
         handler.removeCallbacksAndMessages(null)
-        broken = null; deaf = 0
+        broken = null; deaf = 0; tryingAt = 0L
         endCall()
         job?.let { job = null; it.done(false, "strona") }
         view?.destroy()
@@ -242,6 +244,7 @@ internal object Page {
             if (from !== view) return
             view?.awake = false
             startedAt = SystemClock.elapsedRealtime()
+            answeredBack()
             // Zgłoszenie błędu i start strony z błędem mogą przyjść w dowolnej kolejności.
             if (startedAt - brokenAt > 1000L) mended()
             screen?.bar(true)
@@ -335,6 +338,7 @@ internal object Page {
     private fun failed(url: String) {
         broken = url
         brokenAt = SystemClock.elapsedRealtime()
+        answeredBack()
         handler.removeCallbacks(retry)
         if (visible || ListenService.enabled(app)) handler.postDelayed(retry, minOf(300L, 10L shl minOf(failures++, 5)) * 1000L)
         show(url)
@@ -352,11 +356,49 @@ internal object Page {
         val url = broken ?: return@Runnable
         if (!visible && !ListenService.enabled(app)) return@Runnable // spróbujemy po powrocie na ekran
         val uri = Uri.parse(url)
-        view?.loadUrl(if (Site.isOwn(uri.scheme, uri.host)) url else Site.START)
+        attempt(if (Site.isOwn(uri.scheme, uri.host) && uri.port == -1) url else Site.START)
     }
 
+    /** Łączy się i pilnuje czasu. Bez tego martwe połączenie wisi kilka minut, a na ekranie nic się nie dzieje. */
+    fun attempt(url: String) {
+        val page = view ?: return
+        handler.removeCallbacks(retry); handler.removeCallbacks(tooLong)
+        tryingAt = SystemClock.elapsedRealtime()
+        handler.postDelayed(tooLong, patience * minOf(3, failures + 1))
+        page.loadUrl(url)
+        asked = url
+        show(url)
+    }
+
+    private var asked = Site.START
+    private fun answeredBack() { tryingAt = 0L; handler.removeCallbacks(tooLong) }
+
+    private val tooLong = Runnable {
+        if (tryingAt == 0L) return@Runnable
+        note("Facebook nie odpowiada od ${(SystemClock.elapsedRealtime() - tryingAt) / 1000L} s" + if (vpn()) " (VPN włączony)" else "")
+        view?.stopLoading()
+        failed(asked)
+    }
+
+    val offline get() = broken != null || tryingAt != 0L
+
+    /** „Odśwież stronę” z menu. Przy braku połączenia próbuje od razu, ale nie przerywa próby, która dopiero ruszyła. */
+    fun refresh() {
+        if (view == null) return
+        if (broken == null && tryingAt == 0L) { view?.reload(); return }
+        screen?.say("Łączę z Facebookiem…")
+        if (tryingAt != 0L && SystemClock.elapsedRealtime() - tryingAt < 8_000L) return
+        failures = 0
+        attempt(Site.START)
+    }
+
+    private fun vpn() = runCatching {
+        val net = app.getSystemService(ConnectivityManager::class.java)
+        net.getNetworkCapabilities(net.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+    }.getOrDefault(false)
+
     /** Wrócił internet albo okno: nie czekaj na kolejną próbę. */
-    private fun retrySoon() { if (broken != null) { failures = 0; handler.removeCallbacks(retry); handler.postDelayed(retry, 1500L) } }
+    private fun retrySoon() { if (broken != null || tryingAt != 0L && SystemClock.elapsedRealtime() - tryingAt > 3_000L) { if (broken == null) broken = asked; failures = 0; handler.removeCallbacks(retry); handler.postDelayed(retry, 1500L) } }
 
     private fun watchNetwork() = runCatching {
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -377,7 +419,8 @@ internal object Page {
 
     private fun show(url: String?) {
         val uri = url?.let(Uri::parse)
-        if (broken != null) screen?.address(false, "Brak połączenia, próbuję ponownie")
+        if (tryingAt != 0L) screen?.address(false, "Łączę z Facebookiem…")
+        else if (broken != null) screen?.address(false, if (vpn()) "Brak połączenia (masz VPN), próbuję" else "Brak połączenia, próbuję ponownie")
         else screen?.address(uri?.scheme == "https", uri?.host.orEmpty())
     }
 

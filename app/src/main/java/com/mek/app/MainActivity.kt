@@ -200,8 +200,8 @@ internal class MainActivity : Activity(), Page.Screen {
         val listening = ListenService.enabled(this)
         val items = listOf<Pair<String, () -> Unit>>(
             (if (listening) "🔔 Powiadomienia: włączone" else "🔔 Włącz powiadomienia") to { if (listening) showNotifications() else offerNotifications() },
-            "Odśwież stronę" to { webView?.reload() },
-            "Wróć do rozmów" to { webView?.loadUrl(Site.START) },
+            "Odśwież stronę" to { Page.refresh() },
+            "Wróć do rozmów" to { if (Page.offline) Page.refresh() else webView?.loadUrl(Site.START) },
             (if (Page.layout) "Wyłącz układ na telefon" else "Włącz układ na telefon") to {
                 Page.layout = !Page.layout
                 note("układ: ${if (Page.layout) "włączony" else "wyłączony"} w menu")

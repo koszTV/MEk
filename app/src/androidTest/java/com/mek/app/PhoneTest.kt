@@ -479,6 +479,17 @@ class PhoneTest {
         } finally { shell("cmd connectivity airplane-mode disable") }
         until(120, "strona po powrocie internetu") { js("location.host + ' ' + (document.readyState === 'complete')") == "\"www.facebook.com true\"" }
         until(10, "zwykły adres") { find("Brak połączenia, próbuję ponownie") == null && find("www.facebook.com") != null }
+
+        // Serwer milczy (zamknięty port): MEK mówi, że się łączy, nie czeka bez końca i sam wraca na zwykły adres.
+        Journal.clear(app)
+        main { Page.patience = 4000L; Page.attempt("https://www.facebook.com:81/messages") }
+        until(10, "widać łączenie") { find("Łączę z Facebookiem…") != null || journal("strona nie wczytała się") }
+        until(40, "próba przerwana") { journal("Facebook nie odpowiada od") || journal("strona nie wczytała się") }
+        main { Page.patience = 30_000L; Page.refresh() }
+        until(90, "strona po martwym połączeniu") { js("location.host + ' ' + location.port + ' ' + (document.readyState === 'complete')") == "\"www.facebook.com  true\"" }
+        until(10, "zwykły adres po odświeżeniu") { find("www.facebook.com") != null && find("Łączę z Facebookiem…") == null }
+        main { assertFalse(Page.offline) }
+        Journal.read(app).takeLast(8).forEach { log("łączenie: $it") }
         main { activity.finish() }
     }
 

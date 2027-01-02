@@ -129,7 +129,7 @@ internal object Downloads {
     // ---- plik z pamięci strony ----
 
     private val tooLong = Runnable { item?.let { finish(it, "strona milczy") } }
-    private fun wait() { main.removeCallbacks(tooLong); main.postDelayed(tooLong, SILENT) }
+    private fun waitMore() { main.removeCallbacks(tooLong); main.postDelayed(tooLong, SILENT) }
 
     private fun fromPage(now: Item) {
         val ends = runCatching { now.page.createWebMessageChannel() }.getOrNull() ?: return finish(now, "strona")
@@ -137,12 +137,12 @@ internal object Downloads {
         ends[0].setWebMessageCallback(object : WebMessagePort.WebMessageCallback() {
             override fun onMessage(from: WebMessagePort, message: WebMessage) { if (item === now) heard(now, message.data.orEmpty()) }
         })
-        wait()
+        waitMore()
         now.page.postWebMessage(WebMessage(now.key, arrayOf(ends[1])), Uri.parse(ORIGIN))
     }
 
     private fun heard(now: Item, text: String) {
-        wait()
+        waitMore()
         when (text.firstOrNull()) {
             's' -> { size = text.drop(1).toLongOrNull() ?: return finish(now, "rozmiar"); port?.postMessage(WebMessage("next")) }
             'd' -> {

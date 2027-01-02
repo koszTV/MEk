@@ -505,6 +505,7 @@ class PhoneTest {
     /** Dwie części: między nimi skrypt zabija aplikację. */
     @Test fun loginSurvives1() {
         open()
+        main { Page.view!!.settings.blockNetworkLoads = true } // prawdziwy Facebook kasuje udawane ciasteczko
         fake("<p id=mek>test</p>")
         js("localStorage.setItem('mek-test', 'zostaje')")
         val latch = CountDownLatch(1)

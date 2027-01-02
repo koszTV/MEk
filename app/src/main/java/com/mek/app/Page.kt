@@ -364,6 +364,7 @@ internal object Page {
         val page = view ?: return
         handler.removeCallbacks(retry); handler.removeCallbacks(tooLong)
         tryingAt = SystemClock.elapsedRealtime()
+        brokenAt = -10_000L // od teraz liczy się tylko błąd tej próby, a nie poprzedniej
         handler.postDelayed(tooLong, patience * minOf(3, failures + 1))
         page.loadUrl(url)
         asked = url

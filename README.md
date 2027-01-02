@@ -7,6 +7,7 @@ Nieoficjalna aplikacja na Androida, która otwiera stronę wiadomości Facebooka
 - **Raport układu** opisuje budowę strony bez nazwisk, treści i numerów rozmów. Zostaje na telefonie, dopóki go nie skopiujesz.
 - **Powiadomienia** (włączane w menu) działają też przy zgaszonym ekranie i zamkniętym oknie: Odpowiedz, Przeczytane, Wycisz, a przy połączeniach dzwonek, Odbierz i Odrzuć. Odpowiedź idzie tylko do czatu o tym samym identyfikatorze, a w razie wątpliwości nie jest wysyłana.
 - **Rozmowy** otwierają się w osobnym oknie nad listą. W menu można wrócić do jednego okna.
+- **Brak połączenia przy włączonym VPN-ie:** blokady śledzenia w aplikacjach (np. DuckDuckGo) uznają Facebooka w MEK-u za śledzenie. Trzeba dodać w nich wyjątek dla MEK-a.
 - **Aktualizacja dodatków** to jedna paczka podpisana kluczem APK. Instaluje się dopiero po zgodzie w menu.
 - MEK prosi o wersję strony „na komputer”, jak Chrome po zaznaczeniu tej opcji. Nie obchodzi blokad ani weryfikacji.
 

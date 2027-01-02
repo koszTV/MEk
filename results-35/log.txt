@@ -1,0 +1,72 @@
+--------- beginning of main
+01-02 17:47:21.405 I/MekTest ( 4071): facebook: "{\"host\":\"www.facebook.com\",\"path\":\"/login.php\",\"szerokosc\":481,\"haslo\":true}"
+01-02 17:47:21.754 I/MekTest ( 4071): dziennik: 02.01 17:47:06  start MEK-a, Android 15, WebView 124.0.6367.219, zalogowanie z poprzedniego razu: brak
+01-02 17:47:21.754 I/MekTest ( 4071): dziennik: 02.01 17:47:07  logowanie (zalogowanie: brak)
+01-02 17:47:21.754 I/MekTest ( 4071): dziennik: 02.01 17:47:07  tytuł zmienił się (bez licznika)
+01-02 17:47:35.393 I/MekTest ( 4316): zamykam okno błędu emulatora
+01-02 17:47:45.016 I/MekTest ( 4316): układ: "{\"okno\":false,\"panel\":0,\"state\":\"chat\",\"blocked\":\"\",\"said\":\"ready\",\"undone\":0,\"full\":true,\"why\":\"\",\"menu\":false,\"card\":[0,0,412,530],\"marks\":[\"bar 1\",\"card 1\",\"wide 13\",\"tall 14\",\"pull 1\"]}"
+01-02 17:53:18.276 I/MekTest ( 4640): 5 minut w tle, najdłuższa cisza strony: 55s
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:24  tytuł zmienił się (bez licznika)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:30  inna strona Facebooka (zalogowanie: brak)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:33  lista rozmów (zalogowanie: jest)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:40  czat szyfrowany (zalogowanie: jest)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:45  lista rozmów (zalogowanie: brak)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:50  zszedł z ekranu
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:52  start MEK-a, Android 15, WebView 124.0.6367.219, zalogowanie z poprzedniego razu: brak
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:52  logowanie (zalogowanie: brak)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:53  tytuł zmienił się (bez licznika)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:47:58  powiadomienia włączone
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:48:06  inna strona Facebooka (zalogowanie: brak)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:48:10  lista rozmów (zalogowanie: jest)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:48:16  zszedł z ekranu
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:18  [w tle] powiadomienie o nowej wiadomości
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:38  [w tle] powiadomienie o nowej wiadomości
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:38  [w tle] powiadomienie o nowej wiadomości
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:45  wrócił na ekran
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:45  nasłuch w tle: 5 min, najdłuższa cisza strony 15 s
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:45  pusta strona (zalogowanie: jest)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:48  czat (zalogowanie: jest)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:48  strona nie wczytała się: błąd -1
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:48  tytuł zmienił się (bez licznika)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:50  lista rozmów (zalogowanie: jest)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:53:51  zszedł z ekranu
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:54:37  [w tle] powiadomienie o nowej wiadomości
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:54:37  wrócił na ekran
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:54:37  nasłuch w tle: 0 min, najdłuższa cisza strony 15 s
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:54:39  zszedł z ekranu
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:54:42  [w tle] strona padła (awaria)
+01-02 17:54:42.713 I/MekTest ( 4640): dziennik: 02.01 17:54:42  powiadomienia wyłączone
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:25  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:26  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:27  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:28  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:29  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:30  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:31  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:32  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:33  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:34  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:35  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:36  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:37  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:38  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:39  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:40  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:41  [w tle] tytuł: nieprzeczytane 1
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:41  [w tle] tytuł: brak nieprzeczytanych
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:41  [w tle] powiadomienie o połączeniu
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:41  [w tle] tytuł zmienił się (bez licznika)
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:43  odrzucenie połączenia: tak
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:56:53  [w tle] powiadomienie o połączeniu
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:04  [w tle] powiadomienie o połączeniu
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:04  wrócił na ekran
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:04  nasłuch w tle: 2 min, najdłuższa cisza strony 15 s
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:07  odebranie z powiadomienia
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:07  okno rozmowy otwarte
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:17  rozmowa zakończona
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:22  rozmowa zakończona
+01-02 17:57:23.105 I/MekTest ( 5108): dziennik: 02.01 17:57:22  okno rozmowy zamknięte
+01-02 17:57:26.441 I/MekTest ( 5450): mikrofon i kamera: "ok audio,video"
+01-02 17:57:38.819 I/MekTest ( 5804): zdjęcie: "200000 250 203"
+01-02 17:57:44.309 I/MekTest ( 5920): klawiatura: wysokość 798 -> 486
+01-02 17:58:11.987 I/MekTest ( 6205): łączenie: 02.01 17:58:11  Facebook nie odpowiada od 4 s

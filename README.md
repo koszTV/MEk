@@ -1,0 +1,1 @@
+Raporty z emulatorów dla zmiany cf0f52b9ed1244d32875cd4343ebd789e70566d2.
